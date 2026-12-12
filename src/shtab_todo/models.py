@@ -4,7 +4,6 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from shtab_core.models import User
 from sqlalchemy import (
     JSON,
     CheckConstraint,
@@ -19,6 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 from uuid6 import uuid7
 
+from shtab_core.models import User
 from shtab_todo.constants import TASK_STATUS_MAX_LENGTH, TASK_TITLE_MAX_LENGTH
 from shtab_todo.db import Base
 

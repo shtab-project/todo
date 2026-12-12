@@ -8,11 +8,11 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from PIL import Image
-from shtab_core.dependencies import CurrentUser
-from shtab_core.models import User
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from shtab_core.dependencies import CurrentUser
+from shtab_core.models import User
 from shtab_todo.dependencies import ReadSession, WriteSession
 from shtab_todo.models import TaskImage, Workspace
 from shtab_todo.schemas import Scope

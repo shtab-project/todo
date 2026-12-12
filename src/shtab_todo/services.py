@@ -8,10 +8,10 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from mcp.server.mcpserver.exceptions import ToolError
-from shtab_core.models import User
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from uuid6 import uuid7
 
+from shtab_core.models import User
 from shtab_todo.models import Workspace
 from shtab_todo.schemas import (
     Priority,

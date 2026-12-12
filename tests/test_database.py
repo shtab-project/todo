@@ -4,14 +4,14 @@ from io import StringIO
 
 import pytest
 from alembic import command
-from shtab_core.config import settings
-from shtab_core.db import Base as CoreBase
-from shtab_core.db import get_session_factory as core_factory
-from shtab_core.models import User
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from shtab_core.config import settings
+from shtab_core.db import Base as CoreBase
+from shtab_core.db import get_session_factory as core_factory
+from shtab_core.models import User
 from shtab_todo.db import Base, get_session_factory
 from shtab_todo.migrate import migration_config
 from shtab_todo.models import Task, TaskStatus

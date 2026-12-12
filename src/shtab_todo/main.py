@@ -1,8 +1,8 @@
 """Mounts the Todo routes into the core FastAPI app; no app of its own."""
 
 from fastapi import APIRouter, FastAPI
-from shtab_core.dependencies import CurrentUser
 
+from shtab_core.dependencies import CurrentUser
 from shtab_todo.images import router as images_router
 from shtab_todo.schemas import Health
 from shtab_todo.workspace import router as workspace_router

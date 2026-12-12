@@ -1,89 +1,30 @@
-# Задачи — первый плагин Shtab
+# Shtab Todo
 
-Есть миграции, HTTP API и интерфейс списка / Kanban с личными и общими задачами.
-Все ручки `/api/plugins/todo` требуют входа.
+Install **Tasks** from the Shtab catalog. The plugin runs inside FastAPI and
+mounts a Web Component at `/plugins/todo`. It uses the core session, PostgreSQL
+database and a separate Alembic history. Back up the database before upgrading.
+Run `python -m shtab_todo.migrate upgrade head` after core migrations when
+installing from source. Catalog installation applies migrations automatically.
 
-```text
-todo/
-├── manifest.json          # описание для загрузчика и интерфейса
-├── pyproject.toml         # установка Python-пакета
-├── src/shtab_todo/
-│   ├── main.py            # register(app), подключает роутер к ядру
-│   ├── config.py          # будущие настройки
-│   ├── db.py              # фабрика сессий ядра, свои метаданные
-│   ├── models.py          # Task и TaskStatus
-│   ├── migrations/       # независимая история схемы Todo
-│   └── mcp.py             # на потом
-└── frontend/              # Web Component, стили и временное хранилище
-```
+## Behavior
 
-## Как читать манифест
+- Private tasks belong to the signed-in user. Shared tasks are visible across
+  the organization. Authors, admins and trusted users can edit or delete shared
+  tasks. Other assignees can only change status.
+- List and Kanban support deadlines, priorities, checklists and daily or weekly
+  repeats. Completion keeps the old task and creates the next occurrence when
+  the series has no other open task. Timed repeats use a UTC interval, so local
+  times can shift across daylight saving changes.
+- Each task supports eight images of up to 5 MiB each (PNG, JPEG, GIF, WebP).
+  Images are stored separately and deleted with the task.
+- GET and PATCH under `/api/plugins/todo/workspace/{private|shared}` use one
+  JSON snapshot per workspace with a 5,000-task limit. A stale revision yields
+  HTTP 409. Reload and retry. Shared changes require a refresh.
+- MCP tools are `todo_list`, `todo_get`, `todo_create` and `todo_set_status`.
 
-- `id` — постоянный ID; `name` — название в интерфейсе; `version` — версия пакета.
-- `url: local:todo` — источник в workspace. Для установки из GitHub передайте в `POST /api/plugins` копию манифеста с URL репозитория в поле `url`.
-- `backend_entrypoint` — импортировать `shtab_todo.main` и вызвать `register(app)`.
-- `frontend.entry` — JS-файл относительно папки с манифестом.
-- `pages` — маршрут браузера и зарегистрированный Web Component.
-- `menu_items` — куда ядро добавит ссылку. `sidebar.main` — основное меню слева.
+## Development
 
-Манифест и JS входят в wheel, поэтому сохраняются и после установки пакета.
-Весь Python-код работает в процессе ядра. Плагин не запускает свой сервер.
-
-## Интерфейс
-
-Доска и список, создание, редактирование и удаление с подтверждением,
-перетаскивание между статусами, поиск и фильтры. На телефоне по умолчанию список.
-Задачи хранятся на сервере: личные доступны только автору раздела,
-общие — всем пользователям организации с возможностью редактирования.
-Старые задачи из `localStorage` импортируются в личный раздел при первом открытии,
-локальная копия сохраняется. Необязательный срок выполнения можно изменить или очистить.
-Законченные задачи не помечаются просроченными.
-Регулярные задачи: в поле «Повтор» выберите «Каждый день», «По будням» или дни недели.
-Когда такую задачу отмечают выполненной, сервер создаёт следующую копию на ближайший
-день повтора: статус «Новые», чек-лист сброшен, время срока сохраняется. Выполненная
-остаётся в «Готово» как история. Просроченная задача пропускает прошедшие дни.
-Если в серии уже есть открытая задача, вторая не создаётся. MCP `todo_create`
-принимает `recurrence`, например `{"frequency": "weekly", "weekdays": [1, 4]}` (0 — понедельник).
-Исполнителем можно выбрать себя или оставить задачу неназначенной.
-`GET/PATCH /workspace/{private|shared}` читают и изменяют задачи; номер ревизии
-защищает от потери параллельных изменений (409). `POST /import` повторно не создаёт дубликаты.
-Общие задачи обновляются при открытии раздела или перезагрузке страницы.
-Правый клик открывает меню создания, открытия и удаления задачи.
-Удалять могут автор, администратор и доверенные пользователи; сервер проверяет права.
-Shared tasks: only the author, an admin or a trusted user may edit or delete a task;
-the assignee may change only its status. The server enforces this and returns `403`.
-
-The task editor accepts up to eight PNG, JPEG, WebP or GIF images of up to 5 MiB
-each. Images are stored in PostgreSQL, follow the task's access rules, and are
-deleted with the task.
-
-## БД
-
-Общая БД и фабрика сессий ядра; собственные метаданные.
-`todo_workspaces` хранит JSON-снимок задач и ревизию: одна строка на личный раздел
-пользователя и одна на организацию. Прежняя таблица `todo_tasks` сохранена.
-Поля: UUIDv7, название, описание, статус, автор, необязательный исполнитель,
-даты создания и изменения. Статусы: `new`, `in_progress`, `done`.
-Удаление исполнителя снимает назначение; удалить автора существующей задачи нельзя.
-Права редактирования реализуем в сервисе, таблица их не определяет.
-
-Сначала применить миграции ядра, затем из корня workspace:
-
-```powershell
-uv run --all-packages python -m shtab_todo.migrate upgrade head
-```
-
-URL берётся из `SHTAB_DATABASE_URL`, как у ядра. История Todo хранится в
-`alembic_version_todo`; `downgrade base` удаляет только таблицы плагина.
-Миграции запускаются явно, не при каждом HTTP-запросе и не при `register(app)`.
-`updated_at` обновляется SQLAlchemy при изменении модели; триггера для сырого SQL нет.
-
-## Что дальше
-
-Расширить назначение исполнителей и добавить обновление общей доски без перезагрузки.
-Пакет и интерфейс уже подключаются: `POST /api/plugins` с содержимым
-`manifest.json` устанавливает `local:todo` в `core/plugins/todo`, синхронизирует
-workspace и сохраняет запись. После перезапуска ядро восстанавливает backend из БД.
-`todo/` — исходник, а рабочая копия находится в `core/plugins/todo/`.
-
-Общий контракт: [PLUGIN_CONTRACT.md](../PLUGIN_CONTRACT.md).
+Use the [core workspace](https://github.com/shtab-project/core) environment
+with this package installed. Set a disposable SHTAB_SECRET_KEY of 32 or more
+characters. Run `python -m pytest tests` and
+`TZ=Europe/Moscow node --test tests/frontend/*.mjs` from this directory.

@@ -6,9 +6,9 @@ from uuid import UUID
 
 from mcp.types import ToolAnnotations
 from pydantic import Field, StringConstraints
+
 from shtab_core.mcp_auth import require_mcp_user_id
 from shtab_core.mcp_gateway import PluginTools
-
 from shtab_todo.constants import TASK_TITLE_MAX_LENGTH
 from shtab_todo.schemas import (
     Priority,

@@ -5,12 +5,12 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
-from shtab_core.dependencies import CurrentUser
-from shtab_core.models import User
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from shtab_core.dependencies import CurrentUser
+from shtab_core.models import User
 from shtab_todo.dependencies import ReadSession, WriteSession
 from shtab_todo.models import TaskImage, Workspace
 from shtab_todo.recurrence import first_date, next_occurrence

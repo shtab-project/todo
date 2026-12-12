@@ -25,3 +25,10 @@ packages = ["src/shtab_todo"]
 
 [tool.pyright]
 reportMissingTypeStubs = "none"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff.lint.isort]
+known-first-party = ["shtab_core", "shtab_notes", "shtab_todo"]

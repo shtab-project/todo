@@ -11,11 +11,11 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.types import CallToolResult
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from shtab_core.db import get_session_factory
 from shtab_core.mcp_gateway import PluginTools
 from shtab_core.models import User
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
 from shtab_todo.db import Base
 from shtab_todo.mcp import register_tools
 

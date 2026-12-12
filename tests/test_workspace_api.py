@@ -7,11 +7,11 @@ import httpx
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from shtab_core.db import get_session_factory
 from shtab_core.dependencies import current_user
 from shtab_core.models import User
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
 from shtab_todo.db import Base
 from shtab_todo.images import router as images_router
 from shtab_todo.workspace import router
