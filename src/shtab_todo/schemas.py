@@ -2,14 +2,16 @@
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
 
 Scope = Literal["private", "shared"]
 Status = Literal["new", "in_progress", "done"]
 Priority = Literal["critical", "normal", "light"]
+Frequency = Literal["daily", "weekly"]
+Weekday = Annotated[int, Field(ge=0, le=6)]
 
 
 class Assignee(BaseModel):
@@ -31,6 +33,22 @@ class ChecklistItem(BaseModel):
         return value.strip()
 
 
+class Recurrence(BaseModel):
+    """Repeat every day, or weekly on `weekdays` (0 is Monday)."""
+
+    frequency: Frequency
+    weekdays: list[Weekday] = Field(default_factory=list, max_length=7)
+
+    @model_validator(mode="after")
+    def check_weekdays(self) -> "Recurrence":
+        if self.frequency == "daily":
+            self.weekdays = []
+        elif not self.weekdays:
+            raise ValueError("A weekly recurrence needs at least one weekday")
+        self.weekdays = sorted(set(self.weekdays))
+        return self
+
+
 class TaskData(BaseModel):
     id: UUID
     title: str = Field(min_length=1, max_length=200)
@@ -41,6 +59,9 @@ class TaskData(BaseModel):
     checklist: list[ChecklistItem] = Field(default_factory=list, max_length=200)
     due_date: date | None = None
     due_at: AwareDatetime | None = None
+    recurrence: Recurrence | None = None
+    # Shared by every occurrence of a recurring task.
+    series_id: UUID | None = None
     author_id: UUID | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
@@ -69,6 +90,7 @@ class TaskSummary(BaseModel):
     priority: Priority = "normal"
     assignee_id: UUID | None = None
     due_date: date | None = None
+    recurrence: Recurrence | None = None
 
 
 @dataclass(frozen=True)

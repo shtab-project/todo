@@ -10,7 +10,14 @@ from shtab_core.mcp_auth import require_mcp_user_id
 from shtab_core.mcp_gateway import PluginTools
 
 from shtab_todo.constants import TASK_TITLE_MAX_LENGTH
-from shtab_todo.schemas import Priority, Scope, Status, TaskData, TaskSummary
+from shtab_todo.schemas import (
+    Priority,
+    Recurrence,
+    Scope,
+    Status,
+    TaskData,
+    TaskSummary,
+)
 from shtab_todo.services import TaskDraft, TodoService
 
 # Stripped before the length check, so a blank title fails as a clear argument error.
@@ -68,10 +75,20 @@ def register_tools(tools: PluginTools) -> None:
         scope: Scope = "private",
         priority: Priority = "normal",
         due_date: date | None = None,
+        recurrence: Recurrence | None = None,
     ) -> TaskData:
-        """Create a task. The description supports Markdown."""
+        """Create a task. The description supports Markdown.
+
+        With `recurrence`, completing the task creates its next occurrence:
+        `{"frequency": "daily"}` or `{"frequency": "weekly", "weekdays": [1, 4]}`
+        (0 is Monday). Without `due_date` the first matching day from today is used.
+        """
         draft = TaskDraft(
-            title=title, description=description, priority=priority, due_date=due_date
+            title=title,
+            description=description,
+            priority=priority,
+            due_date=due_date,
+            recurrence=recurrence,
         )
         return await service().create(require_mcp_user_id(), scope, draft)
 

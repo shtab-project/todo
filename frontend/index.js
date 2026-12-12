@@ -1,4 +1,7 @@
-import { TaskStore, statuses, priorities, createId, deadlineParts, isOverdue } from './store.js';
+import {
+  TaskStore, statuses, priorities, createId, deadlineParts, isOverdue,
+  weekdays, recurrenceMode, recurrenceFromMode, describeRecurrence,
+} from './store.js';
 
 const escape = (value = '') => String(value).replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -12,6 +15,7 @@ const icons = {
   check: '<path d="m5 12 4 4L19 6"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 10h18"/>',
   task: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v4H9zM9 12h6M9 16h4"/>',
+  repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
 };
 const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
 const statusOptions = (current) => statuses.map((status) =>
@@ -32,6 +36,7 @@ class TodoElement extends HTMLElement {
 
   disconnectedCallback() {
     this.controller.abort();
+    this.clearImageDraft();
     clearTimeout(this.toastTimer);
     clearInterval(this.deadlineTimer);
   }
@@ -88,6 +93,13 @@ class TodoElement extends HTMLElement {
         <div class="form-body">
           <label>Название <span class="required">*</span><input name="title" maxlength="200" required placeholder="Что нужно сделать?" autocomplete="off"></label>
           <label>Описание<textarea name="description" rows="4" placeholder="Детали, ссылки, мысли — всё, что пригодится"></textarea></label>
+          <section class="task-images" aria-labelledby="images-heading">
+            <h3 id="images-heading">Фотографии</h3>
+            <ul class="task-image-list" hidden></ul>
+            <button type="button" class="button" data-action="image-choose">${icon('plus')}Добавить фото</button>
+            <input id="task-image-upload" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+            <p class="task-image-status" role="status" hidden></p>
+          </section>
           <label>Срочность<select name="priority">${priorities.map(({ id, title }) => `<option value="${id}">${title}</option>`).join('')}</select></label>
           <section class="checklist-editor" aria-labelledby="checklist-heading">
             <h3 id="checklist-heading">Чек-лист</h3>
@@ -96,6 +108,12 @@ class TodoElement extends HTMLElement {
           </section>
           <div class="form-columns"><label>Дата срока<input name="due_date" type="date" max="9999-12-31"></label>
             <label>Время срока<input name="due_time" type="time" step="60"></label></div>
+          <label>Повтор<select name="repeat">
+            <option value="">Не повторять</option><option value="daily">Каждый день</option>
+            <option value="weekdays">По будням</option><option value="weekly">По дням недели</option>
+          </select></label>
+          <fieldset class="repeat-days" hidden><legend>Дни повтора</legend>${weekdays.map((day, index) => `<label><input type="checkbox" name="repeat_day" value="${index}">${day}</label>`).join('')}</fieldset>
+          <p class="repeat-hint" hidden>Когда задача будет выполнена, следующая появится сама — на ближайший день повтора.</p>
           <div class="form-columns"><label>Статус<select name="status">${statusOptions('new')}</select></label>
             <label>Исполнитель<select name="assignee_id">${this.assigneeOptions()}</select></label></div>
           <p class="form-error" role="alert" hidden></p>
@@ -161,6 +179,13 @@ class TodoElement extends HTMLElement {
       this.renderTasks();
     }, options);
     this.shadowRoot.querySelector('form').addEventListener('submit', (event) => this.save(event), options);
+    const editor = this.shadowRoot.querySelector('dialog');
+    editor.addEventListener('cancel', (event) => {
+      if (this.savingTask) event.preventDefault();
+    }, options);
+    editor.addEventListener('close', () => {
+      if (!editor.open) this.clearImageDraft();
+    }, options);
     this.shadowRoot.addEventListener('dragstart', (event) => this.dragStart(event), options);
     this.shadowRoot.addEventListener('dragover', (event) => this.dragOver(event), options);
     this.shadowRoot.addEventListener('drop', (event) => this.drop(event).catch((error) => {
@@ -261,7 +286,7 @@ class TodoElement extends HTMLElement {
         <span class="card-title">${escape(task.title)}</span>
         ${task.description ? `<span class="card-description">${escape(task.description)}</span>` : ''}
       </button>
-      ${deadline || checklist ? `<footer>${deadline}${checklist}</footer>` : ''}</article>`;
+      ${deadline || checklist || task.recurrence ? `<footer>${deadline}${this.repeatLabel(task)}${checklist}</footer>` : ''}</article>`;
   }
 
   deadline(task) {
@@ -274,14 +299,14 @@ class TodoElement extends HTMLElement {
     }).format(date);
     const timeLabel = task.due_at ? new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit' }).format(date) : '';
     const label = timeLabel ? `${dateLabel} · ${timeLabel}` : dateLabel;
-    return `<time class="task-deadline ${overdue ? 'overdue' : ''}" data-deadline="${escape(task.id)}" datetime="${escape(task.due_at || task.due_date)}" title="Срок выполнения">${icon('calendar')}<span>${overdue ? 'Задача просрочена · ' : ''}${escape(label)}</span></time>`;
+    return `<time class="task-deadline ${overdue ? 'overdue' : ''}" data-deadline="${escape(task.id)}" datetime="${escape(task.due_at || task.due_date)}" title="${overdue ? 'Задача просрочена' : 'Срок выполнения'}">${icon('calendar')}<span>${overdue ? '<span class="overdue-prefix">Задача просрочена · </span>' : ''}${escape(label)}</span></time>`;
   }
 
   row(task) {
     const assignee = this.assignee(task);
     const date = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short' }).format(new Date(task.updated_at));
     return `<li class="task-row ${task.status}"><button class="complete-button" data-action="complete" data-id="${escape(task.id)}"${this.canChangeStatus(task) ? '' : ' disabled'} aria-label="${task.status === 'done' ? 'Вернуть в новые' : 'Завершить'}: ${escape(task.title)}">${task.status === 'done' ? icon('check') : ''}</button>
-      <button class="row-content" data-action="edit" data-id="${escape(task.id)}"><span class="row-title">${escape(task.title)}</span>${this.priorityLabel(task)}${this.checklistProgress(task)}${task.description ? `<span class="row-description">${escape(task.description)}</span>` : ''}${this.deadline(task)}</button>
+      <button class="row-content" data-action="edit" data-id="${escape(task.id)}"><span class="row-title">${escape(task.title)}</span>${this.priorityLabel(task)}${this.checklistProgress(task)}${task.description ? `<span class="row-description">${escape(task.description)}</span>` : ''}${this.deadline(task)}${this.repeatLabel(task)}</button>
       <div class="row-details">
         ${this.statusSelect(task)}
         <span class="row-assignee" title="${escape(assignee || 'Без исполнителя')}">
@@ -290,6 +315,39 @@ class TodoElement extends HTMLElement {
         </span>
         <time class="row-date" datetime="${escape(task.updated_at)}" title="Дата обновления">${icon('calendar')}${date}</time>
       </div></li>`;
+  }
+
+  repeatLabel(task) {
+    if (!task.recurrence) return '';
+    const label = describeRecurrence(task.recurrence);
+    return `<span class="task-repeat" title="Повтор: ${escape(label)}">${icon('repeat')}${escape(label)}</span>`;
+  }
+
+  // Shows the repeat days only for a custom weekly rule.
+  syncRepeat(form) {
+    const weekly = form.elements.repeat.value === 'weekly';
+    form.querySelector('.repeat-days').hidden = !weekly;
+    form.querySelector('.repeat-hint').hidden = !form.elements.repeat.value;
+    const days = [...form.querySelectorAll('[name="repeat_day"]')];
+    if (weekly && !days.some((day) => day.checked)) {
+      const date = form.elements.due_date.value ? new Date(`${form.elements.due_date.value}T00:00:00`) : new Date();
+      days[(date.getDay() + 6) % 7].checked = true;
+    }
+  }
+
+  readRecurrence(form) {
+    const days = [...form.querySelectorAll('[name="repeat_day"]:checked')].map((day) => Number(day.value));
+    return recurrenceFromMode(form.elements.repeat.value, days);
+  }
+
+  // After a recurring task is done the server adds its next occurrence.
+  statusMessage(id, fallback) {
+    const task = this.store.tasks.find((item) => item.id === id);
+    const next = task?.recurrence && task.status === 'done'
+      && this.store.tasks.find((item) => item.series_id === task.series_id && item.status !== 'done');
+    if (!next?.due_date) return fallback;
+    const date = new Intl.DateTimeFormat('ru', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${next.due_date}T00:00:00`));
+    return `${fallback}. Следующая — ${date}`;
   }
 
   priorityLabel(task) {
@@ -339,6 +397,90 @@ class TodoElement extends HTMLElement {
     })).filter((item) => item.text.trim());
   }
 
+  clearImageDraft() {
+    this.imageDraft?.pending.forEach(({ url }) => URL.revokeObjectURL(url));
+    this.imageDraft = null;
+  }
+
+  renderImages() {
+    const { taskId, saved, pending, removed, editable } = this.imageDraft;
+    const list = this.shadowRoot.querySelector('.task-image-list');
+    const images = [
+      ...saved.filter(({ id }) => !removed.has(id)).map((image) => ({
+        ...image, url: this.store.imagePath(taskId, image.id),
+      })),
+      ...pending,
+    ];
+    list.hidden = !images.length;
+    list.innerHTML = images.map(({ id, name, url, file }) => {
+      const caption = escape(name);
+      const preview = `<img src="${escape(url)}" alt="" loading="lazy">`;
+      return `<li class="task-image">
+        ${file ? preview : `<a href="${escape(url)}" target="_blank" rel="noopener" aria-label="Открыть фото ${caption}">${preview}</a>`}
+        <span title="${caption}">${caption}</span>
+        ${editable ? `<button type="button" class="icon-button" data-action="image-remove" data-id="${id}" aria-label="Убрать фото ${caption}">${icon('close')}</button>` : ''}
+      </li>`;
+    }).join('');
+  }
+
+  setImageStatus(message) {
+    const status = this.shadowRoot.querySelector('.task-image-status');
+    status.textContent = message;
+    status.hidden = !message;
+  }
+
+  async loadImages(draft) {
+    try {
+      const saved = await this.store.imageRequest(draft.taskId);
+      if (this.imageDraft !== draft) return;
+      draft.saved = saved;
+      this.renderImages();
+      this.setImageStatus(draft.editable || saved.length ? '' : 'Фотографий пока нет.');
+    } catch (error) {
+      if (this.imageDraft === draft) this.setImageStatus(error.message);
+    } finally {
+      if (this.imageDraft === draft) {
+        this.shadowRoot.querySelector('[data-action="image-choose"]').disabled = false;
+      }
+    }
+  }
+
+  selectImages(input) {
+    const files = [...input.files];
+    input.value = '';
+    const draft = this.imageDraft;
+    if (!draft?.editable || this.savingTask || !files.length) return;
+    if (files.some((file) => !file.size || file.size > 5 * 1024 * 1024)) {
+      this.setImageStatus('Выберите фотографии размером до 5 МБ каждая.');
+      return;
+    }
+    if (draft.saved.length - draft.removed.size + draft.pending.length + files.length > 8) {
+      this.setImageStatus('К задаче можно прикрепить до 8 фотографий.');
+      return;
+    }
+    draft.pending.push(...files.map((file) => ({
+      id: createId(), name: file.name, file, url: URL.createObjectURL(file),
+    })));
+    this.setImageStatus('');
+    this.renderImages();
+  }
+
+  async saveImages(draft, taskId) {
+    draft.taskId = taskId;
+    for (const id of draft.removed) {
+      await this.store.imageRequest(taskId, { id, method: 'DELETE' });
+      draft.removed.delete(id);
+      draft.saved = draft.saved.filter((image) => image.id !== id);
+    }
+    while (draft.pending.length) {
+      const { id, file, url } = draft.pending[0];
+      const saved = await this.store.imageRequest(taskId, { id, file, method: 'PUT' });
+      draft.saved.push(saved);
+      draft.pending.shift();
+      URL.revokeObjectURL(url);
+    }
+  }
+
   async click(event) {
     const button = event.target.closest('button');
     if (!button) return;
@@ -363,6 +505,22 @@ class TodoElement extends HTMLElement {
       return;
     }
     const action = button.dataset.action;
+    if (this.savingTask && button.closest('form')) return;
+    if (action === 'image-choose') {
+      this.shadowRoot.querySelector('#task-image-upload').click();
+      return;
+    }
+    if (action === 'image-remove') {
+      const draft = this.imageDraft;
+      const id = button.dataset.id;
+      const index = draft.pending.findIndex((image) => image.id === id);
+      if (index >= 0) URL.revokeObjectURL(draft.pending.splice(index, 1)[0].url);
+      else draft.removed.add(id);
+      this.setImageStatus('');
+      this.renderImages();
+      this.shadowRoot.querySelector('[data-action="image-choose"]').focus();
+      return;
+    }
     if (action === 'checklist-add') { this.addChecklistItem(); return; }
     if (['checklist-up', 'checklist-down', 'checklist-remove'].includes(action)) {
       const row = button.closest('.checklist-item');
@@ -411,7 +569,7 @@ class TodoElement extends HTMLElement {
       const task = this.store.tasks.find((item) => item.id === button.dataset.id);
       await this.store.changeStatus(task.id, task.status === 'done' ? 'new' : 'done');
       this.renderTasks();
-      this.notify(task.status === 'done' ? 'Задача возвращена в новые' : 'Задача выполнена');
+      this.notify(task.status === 'done' ? 'Задача возвращена в новые' : this.statusMessage(task.id, 'Задача выполнена'));
     }
     if (action === 'delete' || action === 'keep') this.shadowRoot.querySelector('.delete-confirm').hidden = action === 'keep';
     if (action === 'confirm-delete' && this.editingId) {
@@ -423,6 +581,8 @@ class TodoElement extends HTMLElement {
   }
 
   async change(event) {
+    if (event.target.id === 'task-image-upload') this.selectImages(event.target);
+    if (event.target.name === 'repeat') this.syncRepeat(event.target.form);
     if (event.target.matches('.status-filter')) {
       this.filter = event.target.value;
       this.renderTasks();
@@ -432,7 +592,7 @@ class TodoElement extends HTMLElement {
       await this.store.changeStatus(id, event.target.value);
       this.renderTasks();
       this.shadowRoot.querySelector(`[data-task-status="${CSS.escape(id)}"]`)?.focus();
-      this.notify('Статус изменён');
+      this.notify(this.statusMessage(id, 'Статус изменён'));
     }
   }
 
@@ -451,11 +611,24 @@ class TodoElement extends HTMLElement {
     form.elements.due_date.value = deadline.date;
     form.elements.due_time.value = deadline.time;
     form.elements.status.value = task?.status ?? status;
+    form.elements.repeat.value = recurrenceMode(task?.recurrence);
+    form.querySelectorAll('[name="repeat_day"]').forEach((day) => {
+      day.checked = Boolean(task?.recurrence?.weekdays?.includes(Number(day.value)));
+    });
+    this.syncRepeat(form);
     form.elements.assignee_id.innerHTML = this.assigneeOptions(task);
     form.elements.assignee_id.value = task?.assignee_id ?? '';
     dialog.querySelector('h2').textContent = task ? 'Задача' : 'Новая задача';
     dialog.querySelector('[type="submit"]').textContent = task ? 'Сохранить изменения' : 'Создать задачу';
     const editable = !task || this.canEdit(task);
+    this.clearImageDraft();
+    const draft = { taskId: task?.id, saved: [], pending: [], removed: new Set(), editable };
+    this.imageDraft = draft;
+    const chooseImage = form.querySelector('[data-action="image-choose"]');
+    chooseImage.hidden = !editable;
+    chooseImage.disabled = Boolean(task);
+    this.setImageStatus(task ? 'Загрузка фотографий…' : '');
+    this.renderImages();
     this.editingStatusOnly = !editable && this.canChangeStatus(task);
     form.querySelectorAll('.form-body input, .form-body textarea, .form-body select, .checklist-editor button')
       .forEach((element) => { element.disabled = !editable; });
@@ -469,6 +642,7 @@ class TodoElement extends HTMLElement {
     dialog.querySelector('.form-error').hidden = true;
     dialog.showModal();
     form.elements.title.focus();
+    if (task) void this.loadImages(draft);
   }
 
   async save(event) {
@@ -477,23 +651,42 @@ class TodoElement extends HTMLElement {
     const submit = form.querySelector('[type="submit"]');
     if (submit.disabled) return;
     submit.disabled = true;
+    this.savingTask = true;
+    const draft = this.imageDraft;
+    const creating = !this.editingId;
+    let taskSaved = false;
     try {
       if (this.editingStatusOnly) {
         // Отключённые поля не попадают в FormData — меняем только статус.
         await this.store.changeStatus(this.editingId, form.elements.status.value);
       } else {
-        await this.store.save({ ...Object.fromEntries(new FormData(form)), checklist: this.readChecklist() }, this.editingId);
+        const task = await this.store.save({
+          ...Object.fromEntries(new FormData(form)),
+          checklist: this.readChecklist(),
+          recurrence: this.readRecurrence(form),
+        }, this.editingId);
+        taskSaved = true;
+        this.editingId = task.id;
+        await this.saveImages(draft, task.id);
       }
+      if (this.imageDraft !== draft) return;
       this.shadowRoot.querySelector('dialog').close();
       this.renderTasks();
-      this.notify(this.editingId ? 'Изменения сохранены' : 'Задача создана');
+      this.notify(creating ? 'Задача создана' : 'Изменения сохранены');
     } catch (error) {
+      if (this.imageDraft !== draft) return;
       const message = form.querySelector('.form-error');
-      message.textContent = error.message;
+      message.textContent = taskSaved ? `Задача сохранена. ${error.message}` : error.message;
       message.hidden = false;
+      if (taskSaved) {
+        submit.textContent = 'Сохранить изменения';
+        this.renderTasks();
+        this.renderImages();
+      }
       form.elements.title.focus();
     } finally {
       submit.disabled = false;
+      this.savingTask = false;
     }
   }
 
@@ -563,10 +756,11 @@ class TodoElement extends HTMLElement {
     const column = event.target.closest('[data-column]');
     if (!column || !this.draggedId) return;
     event.preventDefault();
-    await this.store.changeStatus(this.draggedId, column.dataset.column);
+    const id = this.draggedId;
+    await this.store.changeStatus(id, column.dataset.column);
     this.clearDrag();
     this.renderTasks();
-    this.notify('Задача перемещена');
+    this.notify(this.statusMessage(id, 'Задача перемещена'));
   }
 
   clearDrag() {

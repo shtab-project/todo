@@ -13,7 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from uuid6 import uuid7
 
 from shtab_todo.models import Workspace
-from shtab_todo.schemas import Priority, Scope, Status, TaskData, TaskSummary
+from shtab_todo.schemas import (
+    Priority,
+    Recurrence,
+    Scope,
+    Status,
+    TaskData,
+    TaskSummary,
+)
 from shtab_todo.workspace import (
     apply,
     authorize_change,
@@ -45,6 +52,7 @@ class TaskDraft:
     description: str = ""
     priority: Priority = "normal"
     due_date: date | None = None
+    recurrence: Recurrence | None = None
 
 
 @dataclass
@@ -83,6 +91,7 @@ class TodoService:
             description=draft.description,
             priority=draft.priority,
             due_date=draft.due_date,
+            recurrence=draft.recurrence,
         )
 
         async with self.session_factory.begin() as session:

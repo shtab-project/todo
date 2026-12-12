@@ -19,6 +19,29 @@ export const priorities = [
   { id: 'light', title: 'Лёгкий' },
 ];
 
+export const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const workdays = [0, 1, 2, 3, 4];
+
+// The editor's choice for a stored rule: '', 'daily', 'weekdays' or 'weekly'.
+export function recurrenceMode(rule) {
+  if (!rule) return '';
+  if (rule.frequency === 'daily' || rule.weekdays.length === 7) return 'daily';
+  return rule.weekdays.join() === workdays.join() ? 'weekdays' : 'weekly';
+}
+
+export function recurrenceFromMode(mode, days = []) {
+  if (!mode) return null;
+  if (mode === 'daily') return { frequency: 'daily', weekdays: [] };
+  return { frequency: 'weekly', weekdays: mode === 'weekdays' ? workdays : [...new Set(days)].sort() };
+}
+
+export function describeRecurrence(rule) {
+  const mode = recurrenceMode(rule);
+  if (mode === 'daily') return 'Каждый день';
+  if (mode === 'weekdays') return 'По будням';
+  return rule.weekdays.map((day) => weekdays[day]).join(', ');
+}
+
 export function validDueDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
   const date = new Date(`${value}T00:00:00Z`);
@@ -115,6 +138,25 @@ export class TaskStore {
     return response.json();
   }
 
+  imagePath(taskId, imageId) {
+    const path = `/api/plugins/todo/workspace/${this.scope}/tasks/${taskId}/images`;
+    return imageId ? `${path}/${imageId}` : path;
+  }
+
+  async imageRequest(taskId, { id, file, method = 'GET' } = {}) {
+    const response = await fetch(this.imagePath(taskId, id), {
+      method,
+      credentials: 'same-origin',
+      ...(file && { body: file, headers: { 'X-Todo-Image-Name': encodeURIComponent(file.name) } }),
+    });
+    if (response.status === 413) throw new Error('Фотография должна быть не больше 5 МБ.');
+    if (response.status === 415) throw new Error('Нужен корректный файл PNG, JPEG, WebP или GIF.');
+    if (response.status === 422) throw new Error('Проверьте размер изображения и количество фотографий.');
+    if (response.status === 403) throw new Error('Недостаточно прав для изменения фотографий.');
+    if (!response.ok) throw new Error('Не удалось загрузить фотографии. Повторите действие.');
+    if (response.status !== 204) return response.json();
+  }
+
   async load() {
     let snapshot = await this.request(`/workspace/${this.scope}`);
     let imported = false;
@@ -168,6 +210,8 @@ export class TaskStore {
     } else if (dueDate !== previous?.due_date && !input.due_at) {
       dueAt = null;
     }
+    const recurrence = Object.hasOwn(input, 'recurrence') ? input.recurrence : previous?.recurrence ?? null;
+    if (recurrence?.frequency === 'weekly' && !recurrence.weekdays.length) throw new Error('Выберите дни повтора.');
     const now = new Date().toISOString();
     const task = {
       ...previous,
@@ -177,6 +221,7 @@ export class TaskStore {
       assignee_id: input.assignee_id || null,
       due_date: dueDate,
       due_at: dueAt,
+      recurrence,
       checklist: (input.checklist ?? previous?.checklist ?? [])
         .filter((item) => item.text.trim())
         .map((item) => ({ id: item.id, text: item.text.trim(), done: item.done })),

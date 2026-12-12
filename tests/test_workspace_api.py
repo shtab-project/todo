@@ -13,6 +13,7 @@ from shtab_core.models import User
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from shtab_todo.db import Base
+from shtab_todo.images import router as images_router
 from shtab_todo.workspace import router
 
 
@@ -26,6 +27,9 @@ async def api():
         )
         await connection.run_sync(
             lambda sync: Base.metadata.tables["todo_workspaces"].create(sync)
+        )
+        await connection.run_sync(
+            lambda sync: Base.metadata.tables["todo_task_images"].create(sync)
         )
 
     factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -46,6 +50,7 @@ async def api():
 
     app = FastAPI()
     app.include_router(router)
+    app.include_router(images_router)
     app.dependency_overrides[current_user] = lambda: user
     app.dependency_overrides[get_session_factory] = lambda: factory
 

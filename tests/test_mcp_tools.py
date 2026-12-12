@@ -129,3 +129,20 @@ async def test_only_managers_or_assignee_may_move_shared_tasks(server):
 @pytest.mark.parametrize("title", ["", "   "])
 async def test_blank_titles_are_rejected(server, title):
     await fails(server, OWNER, "todo_create", title=title)
+
+
+async def test_recurring_task_comes_back_after_completion(server):
+    task = (
+        await call(
+            server,
+            OWNER,
+            "todo_create",
+            title="Weekly video",
+            recurrence={"frequency": "weekly", "weekdays": [4]},
+        )
+    ).structured_content
+    assert task["due_date"] and task["recurrence"]["weekdays"] == [4]
+    await call(server, OWNER, "todo_set_status", task_id=task["id"], status="done")
+    open_tasks = await call(server, OWNER, "todo_list", status="new")
+    [following] = open_tasks.structured_content["result"]
+    assert following["id"] != task["id"] and following["due_date"] > task["due_date"]

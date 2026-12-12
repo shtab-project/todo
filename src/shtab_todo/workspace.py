@@ -7,12 +7,13 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from shtab_core.dependencies import CurrentUser
 from shtab_core.models import User
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from shtab_todo.dependencies import ReadSession, WriteSession
-from shtab_todo.models import Workspace
+from shtab_todo.models import TaskImage, Workspace
+from shtab_todo.recurrence import first_date, next_occurrence
 from shtab_todo.schemas import (
     Assignee,
     Changes,
@@ -35,6 +36,7 @@ PROTECTED_FIELDS: set[str] = set(
         "checklist",
         "due_date",
         "due_at",
+        "recurrence",
     }
 )
 
@@ -111,8 +113,18 @@ def merged(
     """`task` as it will be stored: fields the client left out keep their values."""
     sent = task.model_fields_set
     keep_due_at = previous and previous.due_date == task.due_date
+    recurrence = (
+        task.recurrence if not previous or "recurrence" in sent else previous.recurrence
+    )
+    series_id = (previous and previous.series_id) or task.series_id
+    due_date = task.due_date
+    if recurrence and not previous and not due_date:
+        due_date = first_date(recurrence, now.date())
     return task.model_copy(
         update={
+            "recurrence": recurrence,
+            "series_id": series_id or (task.id if recurrence else None),
+            "due_date": due_date,
             "due_at": task.due_at
             if not previous or "due_at" in sent
             else (previous.due_at if keep_due_at else None),
@@ -128,6 +140,22 @@ def merged(
             else (task.created_at if importing and task.created_at else now),
             "updated_at": task.updated_at if importing and task.updated_at else now,
         }
+    )
+
+
+def completes_occurrence(
+    task: TaskData, previous: TaskData | None, tasks: dict[UUID, TaskData]
+) -> bool:
+    """A recurring task was just done and its series has no open occurrence."""
+    if not task.recurrence or task.status != "done":
+        return False
+    if previous and previous.status == "done":
+        return False
+    return not any(
+        other.series_id == task.series_id
+        and other.id != task.id
+        and other.status != "done"
+        for other in tasks.values()
     )
 
 
@@ -150,8 +178,9 @@ async def apply(
         if known != assignees:
             raise HTTPException(422, "Assignee not found")
     current = {task.id: task for task in snapshot(row).tasks}
-    for task_id in deleted or []:
-        current.pop(task_id, None)
+    removed = current.keys() & (deleted or [])
+    for task_id in removed:
+        del current[task_id]
     now = datetime.now(UTC)
     changed = bool(deleted)
     for task in tasks:
@@ -162,9 +191,18 @@ async def apply(
         if previous and authorize:
             authorize(previous, value)
         current[value.id] = value
+        if not importing and completes_occurrence(value, previous, current):
+            following = next_occurrence(value, now)
+            current[following.id] = following
         changed = True
     if len(current) > MAX_TASKS:
         raise HTTPException(422, "Too many tasks")
+    if removed := removed - current.keys():
+        await session.execute(
+            delete(TaskImage).where(
+                TaskImage.workspace_key == row.key, TaskImage.task_id.in_(removed)
+            )
+        )
     if changed:
         row.tasks = [task.model_dump(mode="json") for task in current.values()]
         row.revision += 1

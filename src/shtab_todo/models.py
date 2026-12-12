@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    LargeBinary,
     String,
     Text,
     func,
@@ -34,6 +35,19 @@ class Workspace(Base):
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     revision: Mapped[int] = mapped_column(default=0)
     tasks: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class TaskImage(Base):
+    __tablename__ = "todo_task_images"
+
+    workspace_key: Mapped[str] = mapped_column(
+        ForeignKey(Workspace.key, ondelete="CASCADE"), primary_key=True
+    )
+    task_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    media_type: Mapped[str] = mapped_column(String(32))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
 
 
 class Task(Base):

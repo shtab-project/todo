@@ -59,7 +59,7 @@ h1 { display: flex; align-items: center; gap: 13px; font-size: 29px; font-weight
 .progress-track span { display: block; height: 100%; background: #69a590; transition: width .2s; }
 .filtered-count { margin-left: auto; }
 .board { display: grid; grid-template-columns: repeat(3, minmax(225px, 1fr)); gap: 12px; overflow-x: auto; padding: 3px 2px 14px; align-items: stretch; }
-.column { --status-color: var(--todo-muted); min-height: 350px; padding: 0 10px 14px; border: 1px solid var(--field-border, var(--todo-line)); border-radius: 14px; background: var(--field, #fafafd); }
+.column { --status-color: var(--todo-muted); min-height: 350px; padding: 0 10px 14px;  border-radius: 14px; background: var(--field, #fafafd); }
 .column.in_progress { --status-color: var(--todo-accent); }
 .column.done { --status-color: var(--success, #33644f); }
 .column.drop-target { border-color: var(--todo-accent); background: var(--todo-soft); }
@@ -71,15 +71,16 @@ h1 { display: flex; align-items: center; gap: 13px; font-size: 29px; font-weight
 .icon-button:hover { background: var(--todo-soft); color: var(--todo-accent); }
 .column-header .icon-button { margin-left: auto; }
 .column-tasks { display: grid; gap: 10px; min-height: 60px; }
-.task-card { border: 1px solid var(--todo-line); border-radius: 11px; background: var(--todo-surface); min-width: 0; }
+/* Every board card has the same height: the title and description are cut with an ellipsis. */
+.task-card { display: flex; flex-direction: column; height: var(--task-card-height, 232px);  border-radius: 11px; background: var(--todo-surface); min-width: 0; overflow: hidden; }
 .task-card:hover { border-color: color-mix(in srgb, var(--todo-accent) 35%, var(--todo-line)); }
-.task-card:has(.task-priority[data-priority="critical"]) { box-shadow: inset 3px 0 var(--danger, #b43645); }
 .task-card.dragging { opacity: .4; }
-.card-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: 100%; padding: 12px; border-radius: inherit; text-align: left; overflow-wrap: anywhere; }
+.card-content:focus-visible { outline-offset: -3px; }
+.card-content { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; flex: 1 1 auto; min-height: 0; overflow: hidden; gap: 8px; width: 100%; padding: 12px; border-radius: inherit; text-align: left; overflow-wrap: anywhere; }
 .card-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .card-heading .avatar { flex: 0 0 auto; }
-.card-title { font-size: 16px; font-weight: 650; line-height: 1.35; }
-.card-description { color: var(--todo-muted); font-size: 16px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+.card-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 16px; font-weight: 650; line-height: 1.35; }
+.card-description { color: var(--todo-muted); font-size: 16px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
 .task-priority {
   grid-column: 1 / -1;
   justify-self: start;
@@ -93,7 +94,7 @@ h1 { display: flex; align-items: center; gap: 13px; font-size: 29px; font-weight
 }
 .task-priority[data-priority="critical"] { --priority-color: var(--danger, #b43645); }
 .task-priority[data-priority="light"] { --priority-color: var(--success, #33644f); }
-.task-card footer { display: flex; align-items: center; gap: 8px; margin-inline: 12px; padding-block: 9px 11px; border-top: 1px solid var(--todo-line); }
+.task-card footer { flex: none; display: flex; align-items: center; gap: 8px; margin-inline: 12px; padding-block: 9px 11px; border-top: 1px solid var(--todo-line); }
 .task-card footer .checklist-progress { flex: 0 0 auto; margin-inline-start: auto; padding: 2px 7px; border: 1px solid var(--todo-line); border-radius: 6px; background: var(--tab-active, #f0f0f5); }
 .task-deadline { display: inline-flex; align-items: baseline; gap: 7px; color: var(--todo-muted); font-size: 16px; line-height: 1.5; }
 .task-deadline svg { flex: 0 0 14px; width: 14px; height: 14px; align-self: center; }
@@ -212,9 +213,15 @@ dialog::backdrop { background: #10101b66; }
 .view-switch button, .status-filter, .mine-button { font-weight: 600; color: var(--text-strong, #252631); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
 
-.checklist-editor { display: grid; gap: 10px; min-width: 0; margin-bottom: 20px; }
-.checklist-editor h3 { margin: 0; font-size: 14px; font-weight: 600; }
-.checklist-editor > .button { justify-self: start; }
+.checklist-editor, .task-images { display: grid; gap: 10px; min-width: 0; margin-bottom: 20px; }
+.checklist-editor h3, .task-images h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.checklist-editor > .button, .task-images > .button { justify-self: start; }
+.task-image-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.task-image { position: relative; display: grid; gap: 4px; min-width: 0; padding: 6px; border: 1px solid var(--todo-line); border-radius: 8px; }
+.task-image img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 4px; background: var(--field, #fafafd); }
+.task-image span { overflow: hidden; color: var(--todo-muted); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+.task-image .icon-button { position: absolute; inset: 9px 9px auto auto; width: 30px; height: 30px; background: var(--todo-surface); }
+.task-image-status { color: var(--todo-muted); font-size: 14px; }
 .checklist-items { display: grid; gap: 8px; }
 .checklist-item { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .checklist-item .checklist-done { width: 18px; height: 18px; flex: 0 0 18px; accent-color: var(--todo-accent); min-height: 18px; padding: 0; margin: 0; }
@@ -225,5 +232,24 @@ dialog::backdrop { background: #10101b66; }
 .checklist-progress { display: inline-flex; align-items: center; gap: 4px; color: var(--todo-muted); font-size: 12px; white-space: nowrap; }
 .checklist-progress svg { width: 14px; height: 14px; }
 
-.task-card.overdue { border-color: var(--danger, #b43645); }
 .task-deadline.overdue { font-weight: 600; }
+
+/* Recurring tasks */
+.task-repeat { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--todo-accent); font-size: 14px; line-height: 1.4; white-space: nowrap; }
+.task-repeat svg { width: 14px; height: 14px; }
+/* The card has a fixed height: the footer stays one line and the title never shrinks. */
+.card-title { min-height: min-content; }
+.task-card footer { flex-wrap: nowrap; min-width: 0; }
+.task-card footer > :is(.task-deadline, .task-repeat) { min-width: 0; overflow: hidden; }
+.task-card footer .task-deadline > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-card .overdue-prefix { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.row-content .task-repeat { justify-self: start; }
+.repeat-days { display: flex; flex-wrap: wrap; gap: 6px; margin: -8px 0 20px; padding: 0; border: 0; }
+.repeat-days legend { width: 100%; margin-bottom: 8px; font-size: 14px; color: var(--todo-muted); }
+.form-body .repeat-days label { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 46px; min-height: 38px; margin: 0; padding: 6px 10px; border: 1px solid var(--field-border, #d6d7e0); border-radius: 8px; background: var(--field, #fafafd); cursor: pointer; user-select: none; }
+.form-body .repeat-days input { position: absolute; inset: 0; width: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+.repeat-days label:has(input:checked) { border-color: var(--todo-accent); background: var(--todo-soft); color: var(--todo-accent); font-weight: 600; }
+.repeat-days label:has(input:focus-visible) { outline: 2px solid var(--todo-accent); outline-offset: 2px; }
+.repeat-days label:has(input:disabled) { opacity: .6; cursor: default; }
+.repeat-hint { margin: -8px 0 20px; color: var(--todo-muted); font-size: 14px; }
+.form-body label:has(> select[name="repeat"]) { margin-top: 20px; }
