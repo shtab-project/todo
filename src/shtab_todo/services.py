@@ -51,6 +51,7 @@ class TaskDraft:
     title: str
     description: str = ""
     priority: Priority = "normal"
+    planned_date: date | None = None
     due_date: date | None = None
     recurrence: Recurrence | None = None
 
@@ -72,12 +73,15 @@ class TodoService:
         status: Status | None,
         query: str,
         limit: int,
+        planned_date: date | None = None,
     ) -> list[TaskSummary]:
         needle = query.casefold()
         found = [
             TaskSummary.model_validate(task, from_attributes=True)
             for task in await self._read(user_id, scope)
-            if (not status or task.status == status) and needle in task.title.casefold()
+            if (not planned_date or task.planned_date == planned_date)
+            and (not status or task.status == status)
+            and needle in task.title.casefold()
         ]
         return found[:limit]
 
@@ -90,6 +94,7 @@ class TodoService:
             title=draft.title,
             description=draft.description,
             priority=draft.priority,
+            planned_date=draft.planned_date,
             due_date=draft.due_date,
             recurrence=draft.recurrence,
         )

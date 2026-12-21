@@ -6,6 +6,7 @@
   "backend_entrypoint": "shtab_todo.main:register",
   "mcp_entrypoint": "shtab_todo.mcp:register_tools",
   "frontend": {
+    "widgets": [{"slot": "today", "element": "shtab-todo-today", "order": 10}],
     "entry": "frontend/index.js",
     "pages": [
       {

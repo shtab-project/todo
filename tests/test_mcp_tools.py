@@ -146,3 +146,16 @@ async def test_recurring_task_comes_back_after_completion(server):
     open_tasks = await call(server, OWNER, "todo_list", status="new")
     [following] = open_tasks.structured_content["result"]
     assert following["id"] != task["id"] and following["due_date"] > task["due_date"]
+
+
+async def test_planned_day_is_independent_of_deadline(server):
+    day = "2026-12-15"
+    await call(server, OWNER, "todo_create", title="Due only", due_date=day)
+    await call(server, OWNER, "todo_create", title="Write", planned_date=day)
+    result = await call(server, OWNER, "todo_list", planned_date=day)
+    (task,) = result.structured_content["result"]
+    assert task["title"] == "Write" and task["planned_date"] == day
+    assert not task["due_date"]
+    await call(server, OWNER, "todo_set_status", task_id=task["id"], status="done")
+    done = await call(server, OWNER, "todo_list", planned_date=day, status="done")
+    assert done.structured_content["result"][0]["id"] == task["id"]

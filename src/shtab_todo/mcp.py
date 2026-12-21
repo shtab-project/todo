@@ -54,13 +54,14 @@ def register_tools(tools: PluginTools) -> None:
         status: Status | None = None,
         query: str = "",
         limit: Limit = 50,
+        planned_date: date | None = None,
     ) -> list[TaskSummary]:
-        """Find tasks by title, optionally by status. Returns tasks without descriptions.
+        """Find tasks by title, optionally by status and planned work day. Returns tasks without descriptions.
 
         `private` is the caller's own list, `shared` is the organization's.
         """
         return await service().list_tasks(
-            require_mcp_user_id(), scope, status, query, limit
+            require_mcp_user_id(), scope, status, query, limit, planned_date
         )
 
     @tools.tool("get", annotations=READER)
@@ -74,11 +75,13 @@ def register_tools(tools: PluginTools) -> None:
         description: str = "",
         scope: Scope = "private",
         priority: Priority = "normal",
+        planned_date: date | None = None,
         due_date: date | None = None,
         recurrence: Recurrence | None = None,
     ) -> TaskData:
         """Create a task. The description supports Markdown.
 
+        `planned_date` is the intended work day, independent of the deadline `due_date`.
         With `recurrence`, completing the task creates its next occurrence:
         `{"frequency": "daily"}` or `{"frequency": "weekly", "weekdays": [1, 4]}`
         (0 is Monday). Without `due_date` the first matching day from today is used.
@@ -87,6 +90,7 @@ def register_tools(tools: PluginTools) -> None:
             title=title,
             description=description,
             priority=priority,
+            planned_date=planned_date,
             due_date=due_date,
             recurrence=recurrence,
         )

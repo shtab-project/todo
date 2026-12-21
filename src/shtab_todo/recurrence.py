@@ -42,6 +42,9 @@ def next_occurrence(task: TaskData, now: datetime) -> TaskData:
             "checklist": [
                 item.model_copy(update={"done": False}) for item in task.checklist
             ],
+            "completed_at": None,
+            "history": [],
+            "planned_date": None,
             "due_date": due,
             "due_at": due_at,
             "series_id": task.series_id or task.id,

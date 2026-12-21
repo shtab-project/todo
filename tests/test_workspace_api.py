@@ -1,5 +1,6 @@
 """Exercise authorization and concurrency through the HTTP boundary."""
 
+from datetime import date
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -14,6 +15,7 @@ from shtab_core.dependencies import current_user
 from shtab_core.models import User
 from shtab_todo.db import Base
 from shtab_todo.images import router as images_router
+from shtab_todo.schemas import Changes, TaskData
 from shtab_todo.workspace import router
 
 
@@ -359,3 +361,55 @@ async def test_deadline_requires_timezone(api):
         },
     )
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_planned_day_survives_legacy_edits_and_can_be_cleared(api):
+    client, _ = api
+    path = "/api/plugins/todo/workspace/private"
+    task = TaskData(id=uuid4(), title="Draft", due_date=date(2026, 12, 20))
+    for revision in range(3):
+        edit = task.model_copy()
+        if revision == 0:
+            edit.planned_date = date(2026, 12, 15)
+        elif revision == 1:
+            edit.status = "in_progress"
+        else:
+            edit.planned_date = None
+        changes = Changes(revision=revision, upsert=[edit])
+        response = await client.patch(
+            path, json=changes.model_dump(mode="json", exclude_unset=True)
+        )
+        assert response.status_code == 200
+        (stored,) = (await client.get(path)).json()["tasks"]
+        assert stored["planned_date"] == ("2026-12-15" if revision < 2 else None)
+        assert stored["due_date"] == "2026-12-20"
+
+
+@pytest.mark.asyncio
+async def test_completion_history_is_server_owned(api):
+    client, user = api
+    path = "/api/plugins/todo/workspace/private"
+    task = TaskData(id=uuid4(), title="Report", planned_date=date(2026, 12, 12))
+    for revision, status in enumerate(("new", "done", "done", "new", "done")):
+        task.status = status
+        task.title = f"Report {revision}"
+        task.history = []
+        task.completed_at = None
+        changes = Changes(revision=revision, upsert=[task])
+        result = await client.patch(path, json=changes.model_dump(mode="json"))
+        assert result.status_code == 200
+        current = TaskData.model_validate(result.json()["tasks"][0])
+        assert all(event.actor_id == user.id for event in current.history)
+        if revision in (1, 2):
+            assert current.completed_at == current.history[1].at
+        if status != "done":
+            assert not current.completed_at
+    record = (await client.get(path)).json()["tasks"][0]
+    assert [event["action"] for event in record["history"]] == [
+        "planned",
+        "completed",
+        "reopened",
+        "completed",
+    ]
+    assert record["completed_at"] == record["history"][-1]["at"]

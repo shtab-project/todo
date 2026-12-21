@@ -49,7 +49,17 @@ class Recurrence(BaseModel):
         return self
 
 
+class TaskEvent(BaseModel):
+    action: Literal["completed", "reopened", "planned"]
+    at: AwareDatetime
+    actor_id: UUID
+    planned_date: date | None = None
+    previous_date: date | None = None
+
+
 class TaskData(BaseModel):
+    completed_at: AwareDatetime | None = None
+    history: list[TaskEvent] = Field(default_factory=list)
     id: UUID
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=100000)
@@ -57,6 +67,7 @@ class TaskData(BaseModel):
     priority: Priority = "normal"
     assignee_id: UUID | None = None
     checklist: list[ChecklistItem] = Field(default_factory=list, max_length=200)
+    planned_date: date | None = None
     due_date: date | None = None
     due_at: AwareDatetime | None = None
     recurrence: Recurrence | None = None
@@ -84,11 +95,14 @@ class TaskData(BaseModel):
 class TaskSummary(BaseModel):
     """A task without its description and checklist, for search results."""
 
+    completed_at: AwareDatetime | None = None
+
     id: UUID
     title: str
     status: Status = "new"
     priority: Priority = "normal"
     assignee_id: UUID | None = None
+    planned_date: date | None = None
     due_date: date | None = None
     recurrence: Recurrence | None = None
 

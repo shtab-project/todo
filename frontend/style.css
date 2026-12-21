@@ -51,7 +51,10 @@ h1 { display: flex; align-items: center; gap: 13px; font-size: 29px; font-weight
 .search svg { width: 16px; height: 16px; }
 .search input { min-width: 0; width: 100%; background: none; border: 0; font-size: 16px; padding: 0; outline: 0; }
 .search:focus-within { outline: 2px solid var(--todo-accent); outline-offset: 2px; }
-.status-filter { padding: 10px; border: 1px solid var(--field-border, #d6d7e0); border-radius: 8px; background: var(--field, #fafafd); font-size: 16px; }
+.day-controls, .day-controls label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.day-controls { margin-top: 12px; }
+.plan-filter { color: inherit; max-width: 100%; }
+.status-filter, .plan-filter { padding: 10px; border: 1px solid var(--field-border, #d6d7e0); border-radius: 8px; background: var(--field, #fafafd); font-size: 16px; }
 .mine-button { border: 1px solid var(--todo-line); border-radius: 8px; padding: 10px 12px; font-size: 16px; background: var(--todo-surface); white-space: nowrap; }
 .mine-button[aria-pressed=true] { background: var(--todo-soft); color: var(--todo-accent); border-color: var(--todo-accent); }
 .overview { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 22px 0; color: var(--todo-muted); font-size: 16px; }
@@ -66,6 +69,7 @@ h1 { display: flex; align-items: center; gap: 13px; font-size: 29px; font-weight
 .column-header { display: flex; align-items: center; gap: 9px; min-height: 51px; padding: 0 4px; }
 .column-header h2 { font-size: 16px; font-weight: 650; }
 .column:is(.in_progress, .done) .column-header h2 { color: var(--status-color); }
+.done-mode { display: block; width: 100%; padding: 8px 10px; margin-bottom: 10px; font-size: 15px; border-radius: 8px; border: 1px solid var(--todo-line); background: var(--todo-surface); }
 .column-count { color: var(--todo-muted); font-size: 16px; }
 .icon-button { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; color: var(--todo-muted); }
 .icon-button:hover { background: var(--todo-soft); color: var(--todo-accent); }
@@ -178,6 +182,14 @@ dialog::backdrop { background: #10101b66; }
 .form-body input:focus, .form-body textarea:focus, .form-body select:focus { outline: 3px solid color-mix(in srgb, var(--todo-accent) 10%, transparent); outline-offset: 0; border-color: var(--todo-accent); }
 .form-body input::placeholder, .form-body textarea::placeholder { color: var(--todo-muted); opacity: .75; }
 .form-body textarea { min-height: 100px; resize: vertical; }
+.task-history { margin: 18px 0; font-size: 15px; }
+.task-history summary { cursor: pointer; font-weight: 600; }
+.task-history ol { padding-left: 22px; color: var(--todo-muted); }
+.task-history li + li { margin-top: 8px; }
+.plan-entry { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+.plan-entry label { flex: 1 1 150px; min-width: 0; margin-bottom: 0; }
+.plan-entry button { min-height: 47px; }
+.deadline-hint { margin: 8px 0 0; color: var(--todo-muted); font-size: 14px; line-height: 1.45; }
 .form-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .form-columns label { margin-bottom: 0; }
 .form-error { color: var(--danger, #b43645); font-size: 16px; margin-top: 15px; }

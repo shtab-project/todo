@@ -36,6 +36,7 @@ def test_next_occurrence_resets_progress_and_skips_missed_days():
         status="done",
         recurrence=Recurrence(frequency="weekly", weekdays=[4]),
         checklist=[ChecklistItem(id=uuid4(), text="Edit", done=True)],
+        planned_date=MONDAY,
         due_date=date(2026, 11, 13),
         due_at=datetime(2026, 11, 13, 9, tzinfo=UTC),
     )
@@ -43,6 +44,7 @@ def test_next_occurrence_resets_progress_and_skips_missed_days():
     assert following.id != task.id and following.series_id == task.id
     assert following.status == "new"
     assert not following.checklist[0].done
+    assert not following.planned_date
     assert following.due_date == date(2026, 12, 4)
     assert following.due_at == datetime(2026, 12, 4, 9, tzinfo=UTC)
 
@@ -74,6 +76,7 @@ async def test_completing_creates_one_next_occurrence(api):
     assert len(state["tasks"]) == 2
     following = state["tasks"][1]
     assert following["status"] == "new"
+    assert not following["history"] and not following["completed_at"]
     assert following["series_id"] == task["id"]
     assert following["recurrence"] == task["recurrence"]
 

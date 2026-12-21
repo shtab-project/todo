@@ -25,12 +25,13 @@ async def test_private_image_upload_and_task_deletion(api):
     path = f"{images}/{image_id}"
     assert (await client.put(path, content=b"Not an image")).status_code == 415
     image = png_image()
+    expected = {"id": image_id, "name": "Photo.png"}
     for _ in range(2):
         uploaded = await client.put(
             path, content=image, headers={"X-Todo-Image-Name": "Photo.png"}
         )
-        assert uploaded.json() == {"id": image_id, "name": "Photo.png"}
-    assert (await client.get(images)).json() == [uploaded.json()]
+        assert uploaded.json() == expected
+    assert (await client.get(images)).json() == [expected]
     loaded = await client.get(path)
     assert loaded.content == image
     assert loaded.headers["content-type"] == "image/png"

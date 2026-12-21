@@ -20,6 +20,7 @@ from shtab_todo.schemas import (
     Legacy,
     Scope,
     TaskData,
+    TaskEvent,
     WorkspaceSnapshot,
 )
 
@@ -34,6 +35,7 @@ PROTECTED_FIELDS: set[str] = set(
         "priority",
         "assignee_id",
         "checklist",
+        "planned_date",
         "due_date",
         "due_at",
         "recurrence",
@@ -120,10 +122,43 @@ def merged(
     due_date = task.due_date
     if recurrence and not previous and not due_date:
         due_date = first_date(recurrence, now.date())
+    planned = (
+        task.planned_date
+        if not previous or "planned_date" in sent
+        else previous.planned_date
+    )
+    prior_day = previous.planned_date if previous else None
+    history = list(previous.history) if previous else []
+    completed_at = previous.completed_at if previous else None
+    if not importing:
+        if prior_day != planned:
+            history.append(
+                TaskEvent(
+                    action="planned",
+                    at=now,
+                    actor_id=user_id,
+                    planned_date=planned,
+                    previous_date=prior_day,
+                )
+            )
+        was_done = bool(previous and previous.status == "done")
+        if was_done != (task.status == "done"):
+            completed_at = None if was_done else now
+            history.append(
+                TaskEvent(
+                    action="reopened" if was_done else "completed",
+                    at=now,
+                    actor_id=user_id,
+                    planned_date=planned,
+                )
+            )
     return task.model_copy(
         update={
+            "history": history,
+            "completed_at": completed_at,
             "recurrence": recurrence,
             "series_id": series_id or (task.id if recurrence else None),
+            "planned_date": planned,
             "due_date": due_date,
             "due_at": task.due_at
             if not previous or "due_at" in sent
@@ -168,6 +203,8 @@ async def apply(
     importing: bool = False,
     authorize: Authorize | None = None,
 ) -> None:
+    if deleted and set(deleted).intersection(task.id for task in tasks):
+        raise HTTPException(422, "Cannot delete and update the same task")
     if len({task.id for task in tasks}) != len(tasks):
         raise HTTPException(422, "Duplicate tasks")
     assignees = {task.assignee_id for task in tasks if task.assignee_id}

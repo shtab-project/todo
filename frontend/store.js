@@ -48,6 +48,14 @@ export function validDueDate(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+export function parseTime(value) {
+  const text = (value || '').trim();
+  if (!text) return '';
+  const parts = /^(\d{1,2})[:.]?([0-5]\d)$/.exec(text);
+  if (!parts || Number(parts[1]) > 23) throw new Error('Укажите корректное время срока, например 17:30.');
+  return parts[1].padStart(2, '0') + ':' + parts[2];
+}
+
 export function deadlineParts(task) {
   if (!task?.due_at) return { date: task?.due_date ?? '', time: '' };
   const date = new Date(task.due_at);
@@ -91,9 +99,24 @@ function validTask(task) {
     && typeof task.description === 'string' && typeof task.author_id === 'string'
     && (task.assignee_id === null || typeof task.assignee_id === 'string')
     && statuses.some((status) => status.id === task.status)
+    && (task.planned_date == null || validDueDate(task.planned_date))
     && (task.due_date == null || validDueDate(task.due_date))
     && (task.due_at == null || Number.isFinite(Date.parse(task.due_at)))
     && Number.isFinite(Date.parse(task.created_at)) && Number.isFinite(Date.parse(task.updated_at));
+}
+
+export const doneModes = [
+  { id: 'recent', title: 'Последние 3' },
+  { id: 'all', title: 'Показать все' },
+  { id: 'hidden', title: 'Скрыть карточки' },
+];
+
+export function doneCards(tasks, mode) {
+  if (mode === 'hidden') return [];
+  const completed = tasks.filter(task => task.status === 'done');
+  const times = new Map(completed.map(task => [task, Date.parse(task.completed_at) || 0]));
+  completed.sort((a, b) => times.get(b) - times.get(a));
+  return mode === 'all' ? completed : completed.slice(0, 3);
 }
 
 export class TaskStore {
@@ -103,6 +126,7 @@ export class TaskStore {
     this.key = scope === 'private' ? `shtab.todo.preview.v1.${user.id}` : `shtab.todo.shared.${user.id}`;
     this.warning = '';
     this.tasks = [];
+    this.doneMode = 'recent';
     this.view = matchMedia('(max-width: 640px)').matches ? 'list' : 'board';
     try {
       const saved = localStorage.getItem(this.key);
@@ -115,6 +139,7 @@ export class TaskStore {
         this.tasks = data.legacyExamplesRemoved === true
           ? data.tasks
           : data.tasks.filter((task) => !isUnchangedExample(task, user.id));
+        if (doneModes.some(mode => mode.id === data.doneMode)) this.doneMode = data.doneMode;
         if (['list', 'board'].includes(data.view)) this.view = data.view;
         if (data.legacyExamplesRemoved !== true) this.persist();
       } else {
@@ -184,7 +209,7 @@ export class TaskStore {
     if (this.memoryOnly) return;
     try {
       localStorage.setItem(this.key, JSON.stringify({
-        tasks: this.tasks, view: this.view, legacyExamplesRemoved: true,
+        tasks: this.tasks, view: this.view, doneMode: this.doneMode, legacyExamplesRemoved: true,
       }));
     } catch {
       this.memoryOnly = true;
@@ -196,17 +221,22 @@ export class TaskStore {
     const title = input.title.trim();
     if (!title || title.length > 200) throw new Error('Введите название длиной до 200 символов.');
     if (!statuses.some((status) => status.id === input.status)) throw new Error('Выберите статус задачи.');
-    const dueDate = input.due_date || null;
-    if (dueDate !== null && !validDueDate(dueDate)) throw new Error('Укажите корректную дату срока выполнения.');
     const previous = id ? this.tasks.find((task) => task.id === id) : null;
     if (id && !previous) throw new Error('Задача уже удалена.');
+    const plannedDate = Object.hasOwn(input, 'planned_date') ? input.planned_date || null : previous?.planned_date ?? null;
+    if (plannedDate && !validDueDate(plannedDate)) throw new Error('Укажите корректный день выполнения.');
+    const time = parseTime(input.due_time);
+    const dueDate = input.due_date || (time ? plannedDate : null);
+    if (dueDate && !validDueDate(dueDate)) throw new Error('Укажите корректную дату срока выполнения.');
     const priority = input.priority ?? previous?.priority ?? 'normal';
     if (!priorities.some((item) => item.id === priority)) throw new Error('Выберите срочность задачи.');
     let dueAt = input.due_at ?? previous?.due_at ?? null;
     if (Object.hasOwn(input, 'due_time')) {
-      if (input.due_time && !dueDate) throw new Error('Для времени срока укажите дату.');
-      if (input.due_time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.due_time)) throw new Error('Укажите корректное время срока.');
-      dueAt = input.due_time ? new Date(`${dueDate}T${input.due_time}:00`).toISOString() : null;
+      if (time && !dueDate) throw new Error('Для времени срока укажите дату или день выполнения.');
+      const instant = time ? new Date(`${dueDate}T${time}:00`) : null;
+      if (instant && deadlineParts({ due_at: instant }).time !== time)
+        throw new Error('Такого местного времени в этот день нет. Выберите другое время.');
+      dueAt = instant?.toISOString() ?? null;
     } else if (dueDate !== previous?.due_date && !input.due_at) {
       dueAt = null;
     }
@@ -219,6 +249,7 @@ export class TaskStore {
       description: input.description.trim(), status: input.status,
       priority,
       assignee_id: input.assignee_id || null,
+      planned_date: plannedDate,
       due_date: dueDate,
       due_at: dueAt,
       recurrence,

@@ -1,5 +1,7 @@
+import { localDay } from './daily-plan.js';
+import { TodayTasks } from './today.js';
 import {
-  TaskStore, statuses, priorities, createId, deadlineParts, isOverdue,
+  TaskStore, statuses, doneCards, doneModes, priorities, createId, deadlineParts, isOverdue, parseTime,
   weekdays, recurrenceMode, recurrenceFromMode, describeRecurrence,
 } from './store.js';
 
@@ -83,6 +85,11 @@ class TodoElement extends HTMLElement {
           <select class="status-filter" aria-label="Фильтр по статусу"><option value="">Все статусы</option>${statusOptions('')}</select>
           <button class="mine-button" data-action="mine" aria-pressed="false">Мои задачи</button>
         </div>
+        <div class="day-controls">
+          <label>План на <input class="plan-filter" type="date" max="9999-12-31"></label>
+          <button class="button" data-action="today">Сегодня</button>
+          <button class="button" data-action="all-days">Все дни</button>
+        </div>
         <div class="overview"><span class="progress-label"></span><div class="progress-track" aria-hidden="true"><span></span></div><span class="filtered-count"></span></div></div>
         <div class="tasks-region"></div>
         <p class="board-hint" hidden>Листайте доску в сторону, чтобы увидеть все колонки.</p>
@@ -106,8 +113,13 @@ class TodoElement extends HTMLElement {
             <div class="checklist-items"></div>
             <button type="button" class="button" data-action="checklist-add">${icon('plus')}Добавить пункт</button>
           </section>
-          <div class="form-columns"><label>Дата срока<input name="due_date" type="date" max="9999-12-31"></label>
-            <label>Время срока<input name="due_time" type="time" step="60"></label></div>
+          <div class="plan-entry">
+            <label>День выполнения<input name="planned_date" type="date" max="9999-12-31"></label>
+            <button type="button" class="button" data-action="plan-today">На сегодня</button>
+          </div>
+          <div class="form-columns"><label>Крайний срок<input name="due_date" type="date" max="9999-12-31"></label>
+            <label>Время срока<input name="due_time" type="text" inputmode="numeric" placeholder="ЧЧ:ММ" autocomplete="off" aria-describedby="deadline-hint"></label></div>
+          <p class="deadline-hint" id="deadline-hint" aria-live="polite"></p>
           <label>Повтор<select name="repeat">
             <option value="">Не повторять</option><option value="daily">Каждый день</option>
             <option value="weekdays">По будням</option><option value="weekly">По дням недели</option>
@@ -116,6 +128,7 @@ class TodoElement extends HTMLElement {
           <p class="repeat-hint" hidden>Когда задача будет выполнена, следующая появится сама — на ближайший день повтора.</p>
           <div class="form-columns"><label>Статус<select name="status">${statusOptions('new')}</select></label>
             <label>Исполнитель<select name="assignee_id">${this.assigneeOptions()}</select></label></div>
+          <details class="task-history"><summary>История задачи</summary><ol></ol></details>
           <p class="form-error" role="alert" hidden></p>
           <div class="delete-confirm" hidden><p>Удалить задачу? Отменить это действие не получится.</p><div><button type="button" class="button danger" data-action="confirm-delete">Удалить задачу</button><button type="button" class="button" data-action="keep">Оставить</button></div></div>
         </div>
@@ -172,7 +185,11 @@ class TodoElement extends HTMLElement {
       this.notify(error.message);
     }), options);
     this.shadowRoot.addEventListener('input', (event) => {
-      if (event.target.closest('form')) this.shadowRoot.querySelector('.form-error').hidden = true;
+      if (event.target.closest('form')) {
+        this.shadowRoot.querySelector('.form-error').hidden = true;
+        event.target.form.elements.due_time.setCustomValidity('');
+      }
+      if (['due_time', 'due_date', 'planned_date'].includes(event.target.name)) this.deadlineHint(event.target.form);
     }, options);
     this.shadowRoot.querySelector('input[type="search"]').addEventListener('input', (event) => {
       this.search = event.target.value;
@@ -193,6 +210,9 @@ class TodoElement extends HTMLElement {
       this.notify(error.message);
     }), options);
     this.shadowRoot.addEventListener('dragend', () => this.clearDrag(), options);
+    if (new URLSearchParams(location.search).get('day') === 'today') {
+      this.shadowRoot.querySelector('.plan-filter').value = localDay(new Date());
+    }
     this.renderTasks();
     this.deadlineTimer = setInterval(() => this.refreshDeadlines(), 1000);
     document.addEventListener('visibilitychange', () => this.refreshDeadlines(), options);
@@ -210,9 +230,13 @@ class TodoElement extends HTMLElement {
     });
   }
 
-  visibleTasks() {
+  get plannedDay() {
+    return this.shadowRoot.querySelector('.plan-filter').value;
+  }
+
+  visibleTasks(dayTasks) {
     const query = this.search.trim().toLocaleLowerCase('ru');
-    return this.store.tasks.filter((task) => (!this.filter || task.status === this.filter)
+    return dayTasks.filter((task) => (!this.filter || task.status === this.filter)
       && (!this.mine || task.assignee_id === this.user.id)
       && (!query || `${task.title} ${task.description}`.toLocaleLowerCase('ru').includes(query)));
   }
@@ -221,14 +245,21 @@ class TodoElement extends HTMLElement {
     this.closeMenu();
     const root = this.shadowRoot;
     root.querySelectorAll('[data-scope]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.scope === this.store.scope)));
-    const tasks = this.visibleTasks();
-    const total = this.store.tasks.length;
-    const done = this.store.tasks.filter((task) => task.status === 'done').length;
+    const day = this.plannedDay;
+    const dayTasks = day ? this.store.tasks.filter((task) => task.planned_date === day) : this.store.tasks;
+    const tasks = this.visibleTasks(dayTasks);
+    const board = this.store.view === 'board';
+    const showMatches = Boolean(this.search.trim() || this.filter === 'done');
+    const completed = tasks.filter(task => task.status === 'done');
+    const shown = board ? doneCards(completed, showMatches ? 'all' : this.store.doneMode) : completed;
+    const visible = tasks.length - completed.length + shown.length;
+    const total = dayTasks.length;
+    const done = dayTasks.filter((task) => task.status === 'done').length;
     root.querySelector('.view-switch').dataset.view = this.store.view;
     root.querySelector('.total').textContent = total;
-    root.querySelector('.progress-label').textContent = total ? `${done} из ${total} выполнено` : 'Начните с первой задачи';
+    root.querySelector('.progress-label').textContent = total ? `${done} из ${total} выполнено` : day ? 'На этот день задач нет' : 'Начните с первой задачи';
     root.querySelector('.progress-track span').style.width = `${total ? done / total * 100 : 0}%`;
-    root.querySelector('.filtered-count').textContent = tasks.length !== total ? `Показано: ${tasks.length}` : '';
+    root.querySelector('.filtered-count').textContent = visible !== total ? `Показано: ${visible}` : '';
     root.querySelectorAll('[data-view]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.view === this.store.view)));
     root.querySelector('.mine-button').setAttribute('aria-pressed', String(this.mine));
     const warning = root.querySelector('.storage-warning');
@@ -239,14 +270,24 @@ class TodoElement extends HTMLElement {
     if (!tasks.length) {
       const filtered = Boolean(this.search || this.filter || this.mine);
       region.innerHTML = `<div class="empty">${icon(filtered ? 'search' : 'task')}<h2>${filtered ? 'Ничего не нашлось' : 'Пока ни одной задачи'}</h2><p>${filtered ? 'Попробуйте другой запрос или уберите фильтры.' : 'Запишите первое дело — и освободите для него место в голове.'}</p><button class="button ${filtered ? '' : 'primary'}" data-action="${filtered ? 'reset-filters' : 'create'}">${filtered ? 'Сбросить фильтры' : 'Создать задачу'}</button></div>`;
-    } else if (this.store.view === 'board') {
+    } else if (board) {
+      const scrollLeft = region.querySelector('.board')?.scrollLeft ?? 0;
+      const picker = showMatches
+        ? ''
+        : `<select class="done-mode" aria-label="Видимость выполненных задач">
+          ${doneModes.map(mode => `<option value="${mode.id}" ${mode.id === this.store.doneMode ? 'selected' : ''}>${mode.title}</option>`).join('')}
+        </select>`;
       region.innerHTML = `<div class="board" aria-label="Доска задач">${statuses.map((status) => {
-        const column = tasks.filter((task) => task.status === status.id);
+        const isDone = status.id === 'done';
+        const column = isDone ? shown : tasks.filter((task) => task.status === status.id);
+        const count = isDone && shown.length < completed.length ? `${shown.length} из ${completed.length}` : column.length;
         return `<section class="column ${status.id}" data-column="${status.id}" aria-label="${status.title}">
-          <header class="column-header"><h2>${status.title}</h2><span class="column-count">${column.length}</span><button class="icon-button" data-action="create" data-status="${status.id}" aria-label="Добавить задачу: ${status.title}">${icon('plus')}</button></header>
+          <header class="column-header"><h2>${status.title}</h2><span class="column-count">${count}</span><button class="icon-button" data-action="create" data-status="${status.id}" aria-label="Добавить задачу: ${status.title}">${icon('plus')}</button></header>
+          ${isDone ? picker : ''}
           <div class="column-tasks">${column.map((task) => this.card(task)).join('')}</div>
           </section>`;
       }).join('')}</div>`;
+      region.querySelector('.board').scrollLeft = scrollLeft;
     } else {
       region.innerHTML = `<ul class="task-list" aria-label="Список задач">${tasks.map((task) => this.row(task)).join('')}</ul>`;
     }
@@ -275,7 +316,7 @@ class TodoElement extends HTMLElement {
 
   card(task) {
     const assignee = this.assignee(task);
-    const deadline = this.deadline(task);
+    const deadline = this.planLabel(task) + this.deadline(task);
     const checklist = this.checklistProgress(task);
     return `<article class="task-card ${task.status}${isOverdue(task) ? ' overdue' : ''}" draggable="${this.canChangeStatus(task)}" data-task="${escape(task.id)}">
       <button class="card-content" type="button" data-action="edit" data-id="${escape(task.id)}">
@@ -289,6 +330,13 @@ class TodoElement extends HTMLElement {
       ${deadline || checklist || task.recurrence ? `<footer>${deadline}${this.repeatLabel(task)}${checklist}</footer>` : ''}</article>`;
   }
 
+  planLabel(task) {
+    if (!task.planned_date) return '';
+    const day = new Date(`${task.planned_date}T00:00:00`);
+    const label = day.toLocaleDateString('ru', { day: 'numeric', month: 'short', year: 'numeric' });
+    return `<time class="task-deadline" datetime="${escape(task.planned_date)}">План · ${escape(label)}</time>`;
+  }
+
   deadline(task) {
     if (!task.due_date && !task.due_at) return '';
     const overdue = isOverdue(task);
@@ -299,14 +347,14 @@ class TodoElement extends HTMLElement {
     }).format(date);
     const timeLabel = task.due_at ? new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit' }).format(date) : '';
     const label = timeLabel ? `${dateLabel} · ${timeLabel}` : dateLabel;
-    return `<time class="task-deadline ${overdue ? 'overdue' : ''}" data-deadline="${escape(task.id)}" datetime="${escape(task.due_at || task.due_date)}" title="${overdue ? 'Задача просрочена' : 'Срок выполнения'}">${icon('calendar')}<span>${overdue ? '<span class="overdue-prefix">Задача просрочена · </span>' : ''}${escape(label)}</span></time>`;
+    return `<time class="task-deadline ${overdue ? 'overdue' : ''}" data-deadline="${escape(task.id)}" datetime="${escape(task.due_at || task.due_date)}" title="${overdue ? 'Задача просрочена' : 'Срок выполнения'}">${icon('calendar')}<span>${overdue ? '<span class="overdue-prefix">Задача просрочена · </span>' : 'До '}${escape(label)}</span></time>`;
   }
 
   row(task) {
     const assignee = this.assignee(task);
     const date = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short' }).format(new Date(task.updated_at));
     return `<li class="task-row ${task.status}"><button class="complete-button" data-action="complete" data-id="${escape(task.id)}"${this.canChangeStatus(task) ? '' : ' disabled'} aria-label="${task.status === 'done' ? 'Вернуть в новые' : 'Завершить'}: ${escape(task.title)}">${task.status === 'done' ? icon('check') : ''}</button>
-      <button class="row-content" data-action="edit" data-id="${escape(task.id)}"><span class="row-title">${escape(task.title)}</span>${this.priorityLabel(task)}${this.checklistProgress(task)}${task.description ? `<span class="row-description">${escape(task.description)}</span>` : ''}${this.deadline(task)}${this.repeatLabel(task)}</button>
+      <button class="row-content" data-action="edit" data-id="${escape(task.id)}"><span class="row-title">${escape(task.title)}</span>${this.priorityLabel(task)}${this.checklistProgress(task)}${task.description ? `<span class="row-description">${escape(task.description)}</span>` : ''}${this.planLabel(task)}${this.deadline(task)}${this.repeatLabel(task)}</button>
       <div class="row-details">
         ${this.statusSelect(task)}
         <span class="row-assignee" title="${escape(assignee || 'Без исполнителя')}">
@@ -506,6 +554,11 @@ class TodoElement extends HTMLElement {
     }
     const action = button.dataset.action;
     if (this.savingTask && button.closest('form')) return;
+    if (action === 'plan-today') {
+      button.form.elements.planned_date.value = localDay(new Date());
+      button.form.elements.planned_date.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
     if (action === 'image-choose') {
       this.shadowRoot.querySelector('#task-image-upload').click();
       return;
@@ -558,8 +611,14 @@ class TodoElement extends HTMLElement {
     if (action === 'create') this.openEditor(null, button.dataset.status || 'new');
     if (action === 'edit') this.openEditor(button.dataset.id);
     if (action === 'cancel') this.shadowRoot.querySelector('dialog').close();
+    if (action === 'today' || action === 'all-days') {
+      const field = this.shadowRoot.querySelector('.plan-filter');
+      field.value = action === 'today' ? localDay(new Date()) : '';
+      this.renderTasks();
+    }
     if (action === 'mine') { this.mine = !this.mine; this.renderTasks(); }
     if (action === 'reset-filters') {
+      this.shadowRoot.querySelector('.plan-filter').value = '';
       this.search = ''; this.filter = ''; this.mine = false;
       this.shadowRoot.querySelector('input[type="search"]').value = '';
       this.shadowRoot.querySelector('.status-filter').value = '';
@@ -583,6 +642,14 @@ class TodoElement extends HTMLElement {
   async change(event) {
     if (event.target.id === 'task-image-upload') this.selectImages(event.target);
     if (event.target.name === 'repeat') this.syncRepeat(event.target.form);
+    if (event.target.matches('.plan-filter')) this.renderTasks();
+    if (event.target.matches('.done-mode')) {
+      this.store.doneMode = event.target.value;
+      this.store.persist();
+      this.renderTasks();
+      this.shadowRoot.querySelector('.done-mode')?.focus({ preventScroll: true });
+      return;
+    }
     if (event.target.matches('.status-filter')) {
       this.filter = event.target.value;
       this.renderTasks();
@@ -596,20 +663,59 @@ class TodoElement extends HTMLElement {
     }
   }
 
+  deadlineHint(form) {
+    const { due_date, planned_date, due_time } = form.elements;
+    const hint = form.querySelector('#deadline-hint');
+    const day = due_date.value || planned_date.value;
+    hint.textContent = 'Для плана достаточно дня выполнения. Время можно ввести как 17:30 или 1730.';
+    if (!due_time.value.trim()) return;
+    if (!day) {
+      hint.textContent = 'Для времени выберите день выполнения или дату крайнего срока.';
+      return;
+    }
+    const label = new Date(day + 'T12:00:00').toLocaleDateString('ru');
+    hint.textContent = due_date.value ? 'Крайний срок · ' + label : 'Время задаст крайний срок на день выполнения · ' + label;
+  }
+
   openEditor(id, status = 'new') {
     const task = this.store.tasks.find((item) => item.id === id);
     this.editingId = task?.id;
     const dialog = this.shadowRoot.querySelector('dialog');
     const form = dialog.querySelector('form');
     form.reset();
+    const history = form.querySelector('.task-history');
+    history.open = false;
+    history.hidden = !task;
+    const entries = history.querySelector('ol');
+    entries.replaceChildren();
+    const day = value => new Date(value + 'T12:00:00').toLocaleDateString('ru');
+    for (const event of [...(task?.history ?? [])].reverse()) {
+      const row = document.createElement('li');
+      const actor = this.assignees.find(person => person.id === event.actor_id);
+      let action = event.action === 'completed' ? 'Выполнена' : 'Открыта повторно';
+      if (event.action === 'planned') {
+        action = event.planned_date ? 'План на ' + day(event.planned_date) : 'День выполнения снят';
+        if (event.previous_date) action += ' (ранее ' + day(event.previous_date) + ')';
+      }
+      row.textContent = [action, new Date(event.at).toLocaleString('ru'), actor?.name].filter(Boolean).join(' · ');
+      entries.append(row);
+    }
+    if (task?.status === 'done' && !task.completed_at) {
+      const row = document.createElement('li');
+      row.textContent = 'Дата выполнения неизвестна';
+      entries.append(row);
+    }
+    if (!entries.children.length) history.hidden = true;
     form.elements.title.value = task?.title ?? '';
     form.elements.description.value = task?.description ?? '';
     form.elements.priority.value = task?.priority ?? 'normal';
     dialog.querySelector('.checklist-items').innerHTML = (task?.checklist ?? []).map((item) => this.checklistRow(item)).join('');
     this.updateChecklistControls();
     const deadline = deadlineParts(task);
+    form.elements.planned_date.value = task ? task.planned_date ?? '' : this.plannedDay;
     form.elements.due_date.value = deadline.date;
     form.elements.due_time.value = deadline.time;
+    this.deadlineHint(form);
     form.elements.status.value = task?.status ?? status;
     form.elements.repeat.value = recurrenceMode(task?.recurrence);
     form.querySelectorAll('[name="repeat_day"]').forEach((day) => {
@@ -630,7 +736,7 @@ class TodoElement extends HTMLElement {
     this.setImageStatus(task ? 'Загрузка фотографий…' : '');
     this.renderImages();
     this.editingStatusOnly = !editable && this.canChangeStatus(task);
-    form.querySelectorAll('.form-body input, .form-body textarea, .form-body select, .checklist-editor button')
+    form.querySelectorAll('.form-body input, .form-body textarea, .form-body select, .plan-entry button, .checklist-editor button')
       .forEach((element) => { element.disabled = !editable; });
     form.elements.status.disabled = !(editable || this.editingStatusOnly);
     if (editable) this.updateChecklistControls();
@@ -650,6 +756,26 @@ class TodoElement extends HTMLElement {
     const form = event.target;
     const submit = form.querySelector('[type="submit"]');
     if (submit.disabled) return;
+    if (!this.editingStatusOnly) {
+      const { due_time, due_date, planned_date } = form.elements;
+      for (const field of [planned_date, due_date, due_time]) {
+        field.setCustomValidity('');
+        if (field.validity.badInput) {
+          field.reportValidity();
+          return;
+        }
+      }
+      try {
+        const time = parseTime(due_time.value);
+        if (time && !due_date.value && !planned_date.value)
+          throw new Error('Выберите день выполнения или дату крайнего срока.');
+        due_time.value = time;
+      } catch (error) {
+        due_time.setCustomValidity(error.message);
+        due_time.reportValidity();
+        return;
+      }
+    }
     submit.disabled = true;
     this.savingTask = true;
     const draft = this.imageDraft;
@@ -772,3 +898,5 @@ class TodoElement extends HTMLElement {
 if (!customElements.get('shtab-todo')) {
   customElements.define('shtab-todo', TodoElement);
 }
+
+if (!customElements.get('shtab-todo-today')) customElements.define('shtab-todo-today', TodayTasks);
