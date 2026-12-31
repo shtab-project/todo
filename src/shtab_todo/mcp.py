@@ -1,4 +1,4 @@
-"""MCP tools of the Todo plugin: find, read, create tasks and move them."""
+"""MCP tools of the Todo plugin: find, read, create, plan tasks and move them."""
 
 from datetime import date
 from typing import Annotated
@@ -11,6 +11,7 @@ from shtab_core.mcp_auth import require_mcp_user_id
 from shtab_core.mcp_gateway import PluginTools
 from shtab_todo.constants import TASK_TITLE_MAX_LENGTH
 from shtab_todo.schemas import (
+    DirectionData,
     Priority,
     Recurrence,
     Scope,
@@ -44,6 +45,11 @@ MOVER = ToolAnnotations(
 )
 
 
+def caller(scope: Scope) -> UUID:
+    """The token's owner; a token limited to private tasks can't open shared ones."""
+    return require_mcp_user_id(f"todo:{scope}")
+
+
 def register_tools(tools: PluginTools) -> None:
     def service() -> TodoService:
         return TodoService(tools.session_factory())
@@ -61,13 +67,18 @@ def register_tools(tools: PluginTools) -> None:
         `private` is the caller's own list, `shared` is the organization's.
         """
         return await service().list_tasks(
-            require_mcp_user_id(), scope, status, query, limit, planned_date
+            caller(scope), scope, status, query, limit, planned_date
         )
+
+    @tools.tool("directions", annotations=READER)
+    async def list_directions(scope: Scope = "private") -> list[DirectionData]:
+        """List task directions (topics such as Python). A task with an empty `direction_id` is general."""
+        return await service().directions(caller(scope), scope)
 
     @tools.tool("get", annotations=READER)
     async def get_task(task_id: UUID, scope: Scope = "private") -> TaskData:
         """Read one task with its description and checklist."""
-        return await service().get(require_mcp_user_id(), scope, task_id)
+        return await service().get(caller(scope), scope, task_id)
 
     @tools.tool("create", annotations=CREATOR)
     async def create_task(
@@ -78,6 +89,7 @@ def register_tools(tools: PluginTools) -> None:
         planned_date: date | None = None,
         due_date: date | None = None,
         recurrence: Recurrence | None = None,
+        direction_id: UUID | None = None,
     ) -> TaskData:
         """Create a task. The description supports Markdown.
 
@@ -85,6 +97,7 @@ def register_tools(tools: PluginTools) -> None:
         With `recurrence`, completing the task creates its next occurrence:
         `{"frequency": "daily"}` or `{"frequency": "weekly", "weekdays": [1, 4]}`
         (0 is Monday). Without `due_date` the first matching day from today is used.
+        `direction_id` is one of `directions`; leave it out for a general task.
         """
         draft = TaskDraft(
             title=title,
@@ -93,8 +106,9 @@ def register_tools(tools: PluginTools) -> None:
             planned_date=planned_date,
             due_date=due_date,
             recurrence=recurrence,
+            direction_id=direction_id,
         )
-        return await service().create(require_mcp_user_id(), scope, draft)
+        return await service().create(caller(scope), scope, draft)
 
     @tools.tool("set_status", annotations=MOVER)
     async def set_status(
@@ -105,4 +119,25 @@ def register_tools(tools: PluginTools) -> None:
         The author, admins and trusted users may move any task; the assignee may
         move a task they are assigned to.
         """
-        return await service().set_status(require_mcp_user_id(), scope, task_id, status)
+        return await service().set_status(caller(scope), scope, task_id, status)
+
+    @tools.tool("set_planned_date", annotations=MOVER)
+    async def set_planned_date(
+        task_id: UUID, planned_date: date | None, scope: Scope = "private"
+    ) -> TaskData:
+        """Move a task to another work day; null removes the day.
+
+        The deadline stays the same. Assignees can't plan other people's tasks.
+        """
+        return await service().set_planned_date(
+            caller(scope), scope, task_id, planned_date
+        )
+
+    @tools.tool("set_direction", annotations=MOVER)
+    async def set_direction(
+        task_id: UUID, direction_id: UUID | None, scope: Scope = "private"
+    ) -> TaskData:
+        """Move a task to another direction; null makes it general."""
+        return await service().set_direction(
+            caller(scope), scope, task_id, direction_id
+        )

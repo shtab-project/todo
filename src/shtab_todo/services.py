@@ -12,8 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from uuid6 import uuid7
 
 from shtab_core.models import User
+from shtab_todo.directions import list_directions
 from shtab_todo.models import Workspace
 from shtab_todo.schemas import (
+    DirectionData,
     Priority,
     Recurrence,
     Scope,
@@ -54,6 +56,7 @@ class TaskDraft:
     planned_date: date | None = None
     due_date: date | None = None
     recurrence: Recurrence | None = None
+    direction_id: UUID | None = None
 
 
 @dataclass
@@ -85,6 +88,10 @@ class TodoService:
         ]
         return found[:limit]
 
+    async def directions(self, user_id: UUID, scope: Scope) -> list[DirectionData]:
+        async with self.session_factory() as session:
+            return await list_directions(session, workspace_key(user_id, scope))
+
     async def get(self, user_id: UUID, scope: Scope, task_id: UUID) -> TaskData:
         return find(await self._read(user_id, scope), task_id)
 
@@ -97,6 +104,7 @@ class TodoService:
             planned_date=draft.planned_date,
             due_date=draft.due_date,
             recurrence=draft.recurrence,
+            direction_id=draft.direction_id,
         )
 
         async with self.session_factory.begin() as session:
@@ -110,19 +118,36 @@ class TodoService:
     async def set_status(
         self, user_id: UUID, scope: Scope, task_id: UUID, status: Status
     ) -> TaskData:
+        return await self._change(user_id, scope, task_id, status=status)
+
+    async def set_planned_date(
+        self, user_id: UUID, scope: Scope, task_id: UUID, planned_date: date | None
+    ) -> TaskData:
+        return await self._change(user_id, scope, task_id, planned_date=planned_date)
+
+    async def set_direction(
+        self, user_id: UUID, scope: Scope, task_id: UUID, direction_id: UUID | None
+    ) -> TaskData:
+        return await self._change(user_id, scope, task_id, direction_id=direction_id)
+
+    async def _change(
+        self,
+        user_id: UUID,
+        scope: Scope,
+        task_id: UUID,
+        **fields: Status | date | UUID | None,
+    ) -> TaskData:
         async with self.session_factory.begin() as session:
             user = await session.get(User, user_id)
             if not user:
                 raise ToolError("User not found")
             row = await lock_workspace(session, workspace_key(user_id, scope))
-            moved = find(snapshot(row).tasks, task_id).model_copy(
-                update={"status": status}
-            )
+            changed = find(snapshot(row).tasks, task_id).model_copy(update=fields)
             with tool_errors():
                 await apply(
                     session,
                     row,
-                    [moved],
+                    [changed],
                     user_id,
                     authorize=lambda previous, value: authorize_change(
                         user, previous, value

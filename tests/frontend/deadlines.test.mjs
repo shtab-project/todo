@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isOverdue, deadlineParts, TaskStore } from '../../frontend/store.js';
 
+const kit = { refusal: (message) => new Error(message) };
+
 // Run with TZ=Europe/Moscow to verify UTC persistence and local-time editing.
 test('exact deadline, date-only deadline and completed task', () => {
   const task = { due_date: '2026-11-17', due_at: '2026-11-17T15:00:00Z', status: 'new' };
@@ -15,6 +17,7 @@ test('exact deadline, date-only deadline and completed task', () => {
 
 test('save converts local time to UTC, retains time on status changes and clears it explicitly', async () => {
   const store = Object.create(TaskStore.prototype);
+  store.kit = kit;
   store.user = { id: 'user' };
   store.tasks = [];
   store.commit = async ([task]) => { store.tasks = [task]; };
@@ -25,8 +28,8 @@ test('save converts local time to UTC, retains time on status changes and clears
   assert.equal(store.tasks[0].due_at, created.due_at);
   await store.save({ ...input, due_time: '' }, created.id);
   assert.equal(store.tasks[0].due_at, null);
-  await assert.rejects(() => store.save({ ...input, due_date: '' }), /укажите дату/);
-  await assert.rejects(() => store.save({ ...input, due_time: '25:00' }), /корректное время/);
+  await assert.rejects(() => store.save({ ...input, due_date: '' }), /укажи дату/);
+  await assert.rejects(() => store.save({ ...input, due_time: '25:00' }), /Укажи время срока/);
 });
 
 test('recurrence modes round-trip and weekly rules need days', async () => {
@@ -38,6 +41,7 @@ test('recurrence modes round-trip and weekly rules need days', async () => {
   assert.deepEqual(tueFri, { frequency: 'weekly', weekdays: [1, 4] });
   assert.equal(describeRecurrence(tueFri), 'Вт, Пт');
   const store = Object.create(TaskStore.prototype);
+  store.kit = kit;
   store.user = { id: 'user' };
   store.tasks = [];
   store.commit = async ([task]) => { store.tasks = [task]; };
@@ -50,6 +54,7 @@ test('recurrence modes round-trip and weekly rules need days', async () => {
 
 test('planned day can be moved and cleared without creating or changing a deadline', async () => {
   const store = Object.create(TaskStore.prototype);
+  store.kit = kit;
   store.user = { id: 'user' };
   store.tasks = [];
   store.commit = async ([task]) => { store.tasks = [task]; };
@@ -63,11 +68,12 @@ test('planned day can be moved and cleared without creating or changing a deadli
   const cleared = await store.save({ ...moved, planned_date: '' }, task.id);
   assert.equal(cleared.planned_date, null);
   assert.equal(cleared.due_date, '2026-11-19');
-  await assert.rejects(() => store.save({ ...input, planned_date: '2026-02-31' }), /день выполнения/);
+  await assert.rejects(() => store.save({ ...input, planned_date: '2026-02-31' }), /корректный день выполнения/);
 });
 
 test('an explicit time can use the planned day and a separate deadline takes precedence', async () => {
   const store = Object.create(TaskStore.prototype);
+  store.kit = kit;
   store.user = { id: 'user' };
   store.tasks = [];
   store.commit = async ([task]) => { store.tasks = [task]; };
@@ -77,7 +83,7 @@ test('an explicit time can use the planned day and a separate deadline takes pre
   const changed = await store.save({ ...input, due_date: '2026-12-14', due_time: '17:40' }, first.id);
   assert.deepEqual(deadlineParts(changed), { date: '2026-12-14', time: '17:40' });
   assert.equal(changed.planned_date, input.planned_date);
-  await assert.rejects(() => store.save({ ...input, due_time: '2360' }), /корректное время/);
+  await assert.rejects(() => store.save({ ...input, due_time: '2360' }), /Укажи время срока/);
   const cleared = await store.save({ ...input, due_time: '' }, first.id);
   assert.equal(cleared.due_at, null);
   assert.equal(cleared.due_date, null);

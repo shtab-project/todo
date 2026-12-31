@@ -5,13 +5,37 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+from shtab_todo.constants import DIRECTION_NAME_MAX_LENGTH
 
 Scope = Literal["private", "shared"]
 Status = Literal["new", "in_progress", "done"]
 Priority = Literal["critical", "normal", "light"]
 Frequency = Literal["daily", "weekly"]
 Weekday = Annotated[int, Field(ge=0, le=6)]
+
+
+class DirectionData(BaseModel):
+    id: UUID
+    name: str
+    color: str
+
+
+class NewDirection(BaseModel):
+    name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=DIRECTION_NAME_MAX_LENGTH
+        ),
+    ]
 
 
 class Assignee(BaseModel):
@@ -65,6 +89,8 @@ class TaskData(BaseModel):
     description: str = Field(default="", max_length=100000)
     status: Status = "new"
     priority: Priority = "normal"
+    # Empty for general tasks.
+    direction_id: UUID | None = None
     assignee_id: UUID | None = None
     checklist: list[ChecklistItem] = Field(default_factory=list, max_length=200)
     planned_date: date | None = None
@@ -101,6 +127,7 @@ class TaskSummary(BaseModel):
     title: str
     status: Status = "new"
     priority: Priority = "normal"
+    direction_id: UUID | None = None
     assignee_id: UUID | None = None
     planned_date: date | None = None
     due_date: date | None = None

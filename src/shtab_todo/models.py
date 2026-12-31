@@ -13,13 +13,18 @@ from sqlalchemy import (
     LargeBinary,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from uuid6 import uuid7
 
 from shtab_core.models import User
-from shtab_todo.constants import TASK_STATUS_MAX_LENGTH, TASK_TITLE_MAX_LENGTH
+from shtab_todo.constants import (
+    DIRECTION_NAME_MAX_LENGTH,
+    TASK_STATUS_MAX_LENGTH,
+    TASK_TITLE_MAX_LENGTH,
+)
 from shtab_todo.db import Base
 
 
@@ -35,6 +40,21 @@ class Workspace(Base):
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     revision: Mapped[int] = mapped_column(default=0)
     tasks: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class Direction(Base):
+    __tablename__ = "todo_directions"
+    __table_args__ = (
+        UniqueConstraint("workspace_key", "name", name="uq_todo_directions_name"),
+    )
+
+    # uuid7 grows with time, so ordering by id is the order of creation.
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
+    workspace_key: Mapped[str] = mapped_column(
+        ForeignKey(Workspace.key, ondelete="CASCADE")
+    )
+    name: Mapped[str] = mapped_column(String(DIRECTION_NAME_MAX_LENGTH))
+    color: Mapped[str] = mapped_column(String(7))
 
 
 class TaskImage(Base):

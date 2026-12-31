@@ -11,6 +11,9 @@ installing from source. Catalog installation applies migrations automatically.
 - Private tasks belong to the signed-in user. Shared tasks are visible across
   the organization. Authors, admins and trusted users can edit or delete shared
   tasks. Other assignees can only change status.
+- Tabs split tasks into today (with leftovers), upcoming, undated and all. The
+  earlier of the planned day and the deadline picks the tab. A task typed into
+  the quick-add line gets the tab's day. Kanban is the default view.
 - List and Kanban support deadlines, priorities, checklists and daily or weekly
   repeats. Completion keeps the old task and creates the next occurrence when
   the series has no other open task. Timed repeats use a UTC interval, so local
@@ -20,7 +23,8 @@ installing from source. Catalog installation applies migrations automatically.
 - GET and PATCH under `/api/plugins/todo/workspace/{private|shared}` use one
   JSON snapshot per workspace with a 5,000-task limit. A stale revision yields
   HTTP 409. Reload and retry. Shared changes require a refresh.
-- MCP tools are `todo_list`, `todo_get`, `todo_create` and `todo_set_status`.
+- MCP tools are `todo_list`, `todo_get`, `todo_create`, `todo_set_status`,
+  `todo_set_planned_date`, `todo_directions` and `todo_set_direction`. An assistant's token opens them for private tasks.
 
 ## Development
 

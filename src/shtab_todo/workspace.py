@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from shtab_core.dependencies import CurrentUser
 from shtab_core.models import User
 from shtab_todo.dependencies import ReadSession, WriteSession
-from shtab_todo.models import TaskImage, Workspace
+from shtab_todo.models import Direction, TaskImage, Workspace
 from shtab_todo.recurrence import first_date, next_occurrence
 from shtab_todo.schemas import (
     Assignee,
@@ -33,6 +33,7 @@ PROTECTED_FIELDS: set[str] = set(
         "title",
         "description",
         "priority",
+        "direction_id",
         "assignee_id",
         "checklist",
         "planned_date",
@@ -169,6 +170,9 @@ def merged(
             "priority": task.priority
             if not previous or "priority" in sent
             else previous.priority,
+            "direction_id": task.direction_id
+            if not previous or "direction_id" in sent
+            else previous.direction_id,
             "author_id": previous.author_id if previous else user_id,
             "created_at": previous.created_at
             if previous
@@ -214,6 +218,17 @@ async def apply(
         )
         if known != assignees:
             raise HTTPException(422, "Assignee not found")
+    directions = {task.direction_id for task in tasks if task.direction_id}
+    if directions:
+        known = set(
+            await session.scalars(
+                select(Direction.id).where(
+                    Direction.workspace_key == row.key, Direction.id.in_(directions)
+                )
+            )
+        )
+        if known != directions:
+            raise HTTPException(422, "Direction not found")
     current = {task.id: task for task in snapshot(row).tasks}
     removed = current.keys() & (deleted or [])
     for task_id in removed:

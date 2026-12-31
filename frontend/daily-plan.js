@@ -21,14 +21,14 @@ export function dailyPlan(tasks, now) {
     const overdue = isOverdue(task, now);
     const labels = [];
     if (!complete && plan && (plan < day || plan > end || (due && due < plan && plan !== day)))
-      labels.push('План · ' + shortDate(plan));
+      labels.push('План: ' + shortDate(plan));
     if (!complete && due) {
       const time = deadlineParts(task).time;
-      labels.push((overdue ? 'Просрочено · ' : 'До ') + shortDate(due) + (time ? ' ' + time : ''));
+      labels.push((overdue ? 'Просрочено: ' : 'До ') + shortDate(due) + (time ? ' ' + time : ''));
     }
     if (complete && task.completed_at) {
       labels.push(
-        'Готово · ' +
+        'Готово: ' +
           new Date(task.completed_at).toLocaleString('ru', {
             day: 'numeric',
             month: 'short',

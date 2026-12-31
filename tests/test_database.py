@@ -114,6 +114,7 @@ def test_migration_matches_models_and_downgrade_preserves_core(database):
         "todo_tasks",
         "todo_workspaces",
         "todo_task_images",
+        "todo_directions",
     }
     with database.begin() as connection:
         config = migration_config()
@@ -122,12 +123,13 @@ def test_migration_matches_models_and_downgrade_preserves_core(database):
         command.upgrade(config, "head")
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version_todo"))
-            == "todo_0003"
+            == "todo_0004"
         )
         command.downgrade(config, "base")
         assert "todo_tasks" not in inspect(connection).get_table_names()
         assert "todo_workspaces" not in inspect(connection).get_table_names()
         assert "todo_task_images" not in inspect(connection).get_table_names()
+        assert "todo_directions" not in inspect(connection).get_table_names()
         assert "users" in inspect(connection).get_table_names()
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version")) == "0003"
